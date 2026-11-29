@@ -264,6 +264,7 @@ function doneItems() {
   const out = [];
   for (const d of allPlanDates()) for (const t of planTasks(d)) if (t.done) out.push({ type: 'plan', at: S.plan[t.key]?.at || parse(t.date).getTime(), t });
   for (const x of S.todos) if (x.done) out.push({ type: 'todo', at: x.doneAt || x.created || 0, x });
+  for (const i of GEN.doneLog()) out.push({ type: 'gen', ...i });
   return out.sort((a, b) => b.at - a.at);
 }
 V.done = () => {
@@ -280,6 +281,7 @@ V.done = () => {
   const chip = (k, v, l, def) => `<button class="chip ${(sub[k] || def) === v ? 'on' : ''}" data-a="done-filter" data-k="${k}" data-v="${v}">${l}</button>`;
   const time = ms => new Date(ms).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
   const row = i => {
+    if (i.type === 'gen') return GEN.doneRow(i);
     if (i.type === 'todo') { const x = i.x;
       return `<div class="task done"><button class="chk" data-a="todo-toggle" data-id="${x.id}" title="Mark as not done"></button><div class="body"><div class="ttl">${esc(x.title)}</div>
         <div class="meta"><span class="kind">To-do</span>${subjDot(subjDef(x.subj))}${x.due ? `<span class="pill">📅 due ${fmtDay(x.due)}</span>` : ''}</div></div>
@@ -290,14 +292,14 @@ V.done = () => {
         <span class="pill ${late ? 'warn' : ''}">📅 ${late ? 'caught up · planned for ' : 'planned for '}${fmtDay(orig)}</span></div></div>
       <div class="acts"><span class="faint small">${S.plan[x.key]?.at ? time(i.at) : ''}</span></div></div>`;
   };
-  return `<h1>Completed</h1><p class="sub">Everything you ticked off in ${esc(SUBJ.def.name)}: plan tasks (including the ones you caught up on) and to-dos. Click the tick to undo.</p>
+  return `<h1>Completed</h1><p class="sub">Everything you ticked off in ${esc(SUBJ.def.name)}: plan tasks (including the ones you caught up on), to-dos and General tasks. Click the tick to undo.</p>
   <div class="grid g4" style="margin-bottom:16px">
     <div class="card stat"><small class="muted">Today</small><b style="font-size:28px">${nToday}</b></div>
     <div class="card stat"><small class="muted">Last 7 days</small><b style="font-size:28px">${nWeek}</b></div>
     <div class="card stat"><small class="muted">Plan Pomodoros completed</small><b style="font-size:28px">${pomo}</b></div>
     <div class="card stat"><small class="muted">Caught up late</small><b style="font-size:28px">${late}</b></div>
   </div>
-  <div class="row wrap" style="margin-bottom:12px">${chip('f', 'all', 'All', 'all')}${chip('f', 'plan', 'Plan', 'all')}${chip('f', 'todo', 'To-do', 'all')}<span class="sp"></span>${chip('per', 'today', 'Today', 'ever')}${chip('per', 'week', '7 days', 'ever')}${chip('per', 'ever', 'All time', 'ever')}</div>
+  <div class="row wrap" style="margin-bottom:12px">${chip('f', 'all', 'All', 'all')}${chip('f', 'plan', 'Plan', 'all')}${chip('f', 'todo', 'To-do', 'all')}${chip('f', 'gen', '✦ General', 'all')}<span class="sp"></span>${chip('per', 'today', 'Today', 'ever')}${chip('per', 'week', '7 days', 'ever')}${chip('per', 'ever', 'All time', 'ever')}</div>
   ${list.length ? Object.entries(groups).map(([d, items]) => `<div class="card" style="margin-bottom:12px"><div class="row"><h2 style="margin:0">${d === t ? 'Today' : d === addDays(t, -1) ? 'Yesterday' : fmtDay(d)}</h2><span class="faint small">${items.length} completed</span></div>${items.map(row).join('')}</div>`).join('')
     : '<div class="card"><div class="empty">Nothing completed in this period yet.</div></div>'}`;
 };

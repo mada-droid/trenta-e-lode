@@ -7,12 +7,12 @@ const GEN = (() => {
     head: 'Generale', hint: 'per tutte le materie', ph: 'Aggiungi per tutte le materie… es. Allenamento, Chiamare mamma',
     rep: { '': 'Solo questo giorno', daily: 'Ogni giorno', weekdays: 'Lun–ven', weekly: 'Ogni settimana' },
     add: 'Aggiungi', del: 'Elimina', skip: 'Salta oggi', delAll: 'Elimina la serie', done: 'Fatto! ✓', added: 'Aggiunto in Generale', none: 'Niente in Generale per questo giorno.',
-    allDone: 'Tutto fatto per oggi! 🎉 Ottimo lavoro',
+    allDone: 'Tutto fatto per oggi! 🎉 Ottimo lavoro', notToday: 'Non in programma oggi: potrai spuntarla nel prossimo giorno previsto', next: 'prossima', starts: 'compare da',
   } : {
     head: 'General', hint: 'for every subject', ph: 'Add for every subject… e.g. Workout, Call mom',
     rep: { '': 'Only this day', daily: 'Every day', weekdays: 'Mon–Fri', weekly: 'Every week' },
     add: 'Add', del: 'Delete', skip: 'Skip this day', delAll: 'Delete the series', done: 'Done! ✓', added: 'Added to General', none: 'Nothing in General for this day.',
-    allDone: 'Everything done for today! 🎉 Great work',
+    allDone: 'Everything done for today! 🎉 Great work', notToday: 'Not scheduled today: you can tick it on its next day', next: 'next', starts: 'shows from',
   };
   const EMO = [[/allen|palestr|gym|workout|corsa|corr|run|sport|nuot|swim|esercizio fisico|stretch/i, '🏋️'], [/preg|salah|salat|pray|cora|quran|qur|dhikr|adhkar|moschea|mosque/i, '🕌'],
     [/chiam|telefon|call|phone|mamma|mom|mum|papà|dad|famiglia|family/i, '📞'], [/spesa|grocer|shopping|compr/i, '🛒'], [/pulir|pulizi|clean|lavatric|laundry|bucato/i, '🧹'],
@@ -25,6 +25,18 @@ const GEN = (() => {
     if (!g.repeat) return g.date === d;
     if (d < g.date) return false;
     return g.repeat === 'daily' || (g.repeat === 'weekdays' && dow(d) < 5) || (g.repeat === 'weekly' && dow(d) === dow(g.date));
+  }
+  // First day from `from` on (within a year) on which g is scheduled, or null.
+  function next(g, from) {
+    let d = g.date > from ? g.date : from;
+    for (let i = 0; i < 370; i++, d = addDays(d, 1)) if (occurs(g, d)) return d;
+    return null;
+  }
+  const short = d => fmtDay(d, { weekday: 'short', day: 'numeric', month: 'short' });
+  // Toast after adding; says when it first shows if that is not the day it was added for (e.g. Mon–Fri on a Sunday).
+  function addedToast(g) {
+    const n = occurs(g, g.date) ? null : next(g, g.date);
+    toast(n ? `${L.added} · ${L.starts} ${short(n)}` : L.added);
   }
   const on = d => list().filter(g => occurs(g, d));
   const isDone = (g, d) => !!(g.done && g.done[d]);
@@ -60,7 +72,7 @@ const GEN = (() => {
     const f = e.target; if (f.dataset.form !== 'gen-add') return;
     e.preventDefault();
     const fd = new FormData(f), title = String(fd.get('title') || '').trim(); if (!title) return;
-    keepScroll(() => { list().push({ id: Math.random().toString(36).slice(2, 10), title, emoji: emoji(title), date: f.dataset.d, repeat: fd.get('rep') || '', done: {}, created: Date.now() }); save(); toast(L.added); });
+    keepScroll(() => { const g = { id: Math.random().toString(36).slice(2, 10), title, emoji: emoji(title), date: f.dataset.d, repeat: fd.get('rep') || '', done: {}, created: Date.now() }; list().push(g); save(); addedToast(g); });
     setTimeout(() => { const i = document.querySelector(`.gen-add[data-d="${f.dataset.d}"] input`); if (i) i.focus(); }, 30);
   });
   // ─── From "New task" / To-do: "General" as a choice in the Subject menu ───
@@ -68,19 +80,28 @@ const GEN = (() => {
   const opt = () => `<option value="${GKEY}">✦ ${L.head} (${L.hint})</option>`;
   const repField = () => `<label class="f gen-only" style="display:none">${IT ? 'Ripeti' : 'Repeat'}<select name="rep">${Object.entries(L.rep).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>`;
   function add({ title, date, repeat = '' }) {
-    list().push({ id: Math.random().toString(36).slice(2, 10), title, emoji: emoji(title), date: date || today(), repeat, done: {}, created: Date.now() });
-    save(); toast(L.added);
+    const g = { id: Math.random().toString(36).slice(2, 10), title, emoji: emoji(title), date: date || today(), repeat, done: {}, created: Date.now() };
+    list().push(g); save(); addedToast(g);
   }
   // To-do tab: every General task, upcoming first; ticks apply to the task's day (today for repeating ones).
   function todoCard() {
     const t = today(), gs = list().slice().sort((a, b) => (!!a.repeat - !!b.repeat) || a.date.localeCompare(b.date));
     const when = g => g.repeat ? `↻ ${L.rep[g.repeat]}` : g.date === t ? (IT ? 'oggi' : 'today') : fmtDay(g.date);
     return `<div class="card gen-card" style="margin-top:16px"><div class="row gen-head"><h2 style="margin:0">✦ ${L.head}</h2><span class="faint small">· ${L.hint}</span></div>
-      ${gs.length ? gs.map(g => { const d = g.repeat ? t : g.date, show = !g.repeat || occurs(g, t), dn = isDone(g, d); return `<div class="task gen-task ${dn ? 'done' : ''}">
-        ${show ? `<button class="chk" data-a="gen-toggle" data-id="${g.id}" data-d="${d}"></button>` : '<span class="chk" style="visibility:hidden"></span>'}
-        <div class="body"><div class="ttl">${g.emoji ? g.emoji + ' ' : ''}${esc2(g.title)}</div><div class="meta"><span class="pill ${!g.repeat && g.date < t && !dn ? 'warn' : ''}">${when(g)}</span></div></div>
+      ${gs.length ? gs.map(g => { const d = g.repeat ? t : g.date, show = !g.repeat || occurs(g, t), dn = isDone(g, d), nx = show ? null : next(g, t); return `<div class="task gen-task ${dn ? 'done' : ''}">
+        ${show ? `<button class="chk" data-a="gen-toggle" data-id="${g.id}" data-d="${d}"></button>` : `<span class="chk off" title="${L.notToday}"></span>`}
+        <div class="body"><div class="ttl">${g.emoji ? g.emoji + ' ' : ''}${esc2(g.title)}</div><div class="meta"><span class="pill ${!g.repeat && g.date < t && !dn ? 'warn' : ''}">${when(g)}</span>${nx ? `<span class="pill">📅 ${L.next}: ${short(nx)}</span>` : ''}</div></div>
         <div class="acts"><button class="btn sm ghost danger" data-a="gen-del" data-id="${g.id}" title="${g.repeat ? L.delAll : L.del}">✕</button></div></div>`; }).join('')
         : `<div class="empty">${L.none}</div>`}</div>`;
+  }
+  // Completate: one entry per ticked day (a daily task ticked on 3 days gives 3 entries).
+  const doneLog = () => list().flatMap(g => Object.entries(g.done || {}).map(([d, at]) => ({ g, d, at: typeof at === 'number' ? at : parse(d).getTime() })));
+  function doneRow({ g, d, at }) {
+    const late = iso(new Date(at)) !== d;
+    return `<div class="task gen-task done"><button class="chk" data-a="gen-toggle" data-id="${g.id}" data-d="${d}" title="${IT ? 'Segna come non fatto' : 'Mark as not done'}"></button>
+      <div class="body"><div class="ttl">${g.emoji ? g.emoji + ' ' : ''}${esc2(g.title)}</div>
+        <div class="meta"><span class="kind">✦ ${L.head}</span>${g.repeat ? `<span class="pill">↻ ${L.rep[g.repeat]}</span>` : ''}${late ? `<span class="pill">📅 ${IT ? 'del' : 'for'} ${fmtDay(d)}</span>` : ''}</div></div>
+      <div class="acts"><span class="faint small">${new Date(at).toLocaleTimeString(IT ? 'it-IT' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</span></div></div>`;
   }
   // Show "Repeat" only when General is picked in a task form.
   document.addEventListener('change', e => {
@@ -89,5 +110,5 @@ const GEN = (() => {
     f.querySelectorAll('.gen-only').forEach(x => { x.style.display = g ? '' : 'none'; });
     f.querySelectorAll('[name=topic],[name=est],[name=prio]').forEach(x => { const l = x.closest('label'); if (l) l.style.display = g ? 'none' : ''; });
   });
-  return { section, on, allDone, occurs, add, opt, repField, todoCard, KEY: GKEY };
+  return { section, on, allDone, occurs, add, opt, repField, todoCard, doneLog, doneRow, KEY: GKEY };
 })();
