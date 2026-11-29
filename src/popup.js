@@ -36,6 +36,10 @@ function render(m) {
     body = `<div class="big"><b>${esc(m.name)}</b><span>${esc(m.hhmm)}</span><span class="ar">${esc(m.ar)}</span></div>
       <div class="when">${m.next ? `Next: ${esc(m.next.name)} at ${esc(m.next.hhmm)}` : ''}${m.ramadan && m.key === 'maghrib' ? ' · Allāhumma laka ṣumtu wa ʿalā rizqika afṭartu' : ''}</div>${MOSQUE}`;
     ft = `<span class="src">The Pomodoro can wait; the prayer cannot.</span><button class="btn" data-snooze>In 5 min</button><button class="btn pri" data-x>OK</button>`;
+  } else if (m.type === 'saying') {
+    hd = `<span class="ic">✦</span><div><b>${esc(m.name)}</b></div>`;
+    body = `<div class="tr">${esc(m.text)}</div>`;
+    ft = `<span class="src">${esc(m.source)}</span><button class="btn pri" data-x>Done</button>`;
   } else if (m.type === 'update') {
     cls = 'update';
     const ready = m.kind === 'ready';

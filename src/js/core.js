@@ -102,7 +102,7 @@ const DEFAULT = () => ({
   v: 1, created: today(), onboarded: false, toured: false,
   subjects: [],
   settings: {
-    name: '', focus: 25, short: 5, long: 15, longEvery: 4, dailyGoal: 8, autoBreak: true, autoFocus: false, sound: true, uiSound: true, autoUpdate: true, updateNotify: true, theme: 'dark', newCardsPerDay: 12,
+    name: '', focus: 25, short: 5, long: 15, longEvery: 4, dailyGoal: 8, autoBreak: true, autoFocus: false, sound: true, uiSound: true, sayingReminders: true, autoUpdate: true, updateNotify: true, theme: 'dark', newCardsPerDay: 12,
     subject: '', notch: true, hub: '', videoLang: 'English', lofi: { src: 'gen', vol: 0.6, auto: true }, zenBg: 'collina',
     islamic: true, location: null, prayerPopups: true, prayers: { dhuhr: true, asr: true, maghrib: true, isha: true }, prayerSound: true,
     adhkar: true, adhkarEvery: 10, verses: true, dndSim: true, hijriOffset: 0, holidayPopups: true, autostart: false,
@@ -119,7 +119,7 @@ function sendPrefs() {
   const s = S.settings;
   window.api.prefs({ theme: s.theme, notch: s.notch, hub: OFFL.hub, islamic: s.islamic, location: s.location, prayerPopups: s.prayerPopups, prayers: s.prayers, prayerSound: s.prayerSound,
     adhkar: s.adhkar, adhkarEvery: s.adhkarEvery, verses: s.verses, dndSim: s.dndSim, hijriOffset: s.hijriOffset, holidayPopups: s.holidayPopups, autostart: !!s.autostart,
-    autoUpdate: s.autoUpdate !== false, updateNotify: s.updateNotify !== false });
+    sayingReminders: s.sayingReminders, autoUpdate: s.autoUpdate !== false, updateNotify: s.updateNotify !== false });
 }
 const islamicOn = () => S.settings.islamic !== false;
 
@@ -491,6 +491,8 @@ const clock = ms => { const s = Math.ceil(ms / 1000); return `${pad(Math.floor(s
 let lastStatus = 0;
 function tick() {
   if (!S || !SUBJ) return;
+  const saying = view === 'today' && $('#daily-saying');
+  if (saying && Date.now() >= Number(saying.dataset.until)) saying.outerHTML = dailySayingCard();
   const left = P.running ? Math.max(0, P.end - Date.now()) : (P.left || modeLen(P.mode));
   if (P.running && left <= 0) { P.running = false; P.left = 0; pDone(); return; }
   const txt = clock(left), frac = left / modeLen(P.mode);

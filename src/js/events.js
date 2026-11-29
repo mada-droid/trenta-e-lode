@@ -214,7 +214,7 @@ document.addEventListener('click', async e => {
       if ($('#bell')?.classList.contains('on')) { $('#bell').classList.remove('on'); break; } // a second click closes it
       S.unseen = 0; topbar(); const nb = $('#bell');
       nb.innerHTML = `<div class="row" style="padding:10px 12px 6px"><b>Reminders</b><span class="sp"></span><button class="btn sm ghost" data-a="pop-test" data-k="dhikr">Dhikr now</button><button class="btn sm ghost" data-a="pop-test" data-k="verse">Verse</button></div>
-        ${h.slice(0, 10).map(x => `<div class="nrow"><span class="ni">${x.type === 'prayer' ? '🕌' : x.type === 'verse' ? '۞' : x.type === 'dhikr' ? '☾' : '☪'}</span><span class="ell" style="flex:1"><b>${esc(x.title)}</b><small>${{ prayer: 'Prayer', verse: 'Verse', dhikr: 'Dhikr', holiday: 'Special day' }[x.type]}</small></span><span class="faint small">${new Date(x.at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('') || '<div class="small muted" style="padding:10px 12px 14px">No reminders yet: the first one arrives a couple of minutes after the app starts.</div>'}`;
+        ${h.slice(0, 10).map(x => `<div class="nrow"><span class="ni">${x.type === 'saying' ? '✦' : x.type === 'prayer' ? '🕌' : x.type === 'verse' ? '۞' : x.type === 'dhikr' ? '☾' : '☪'}</span><span class="ell" style="flex:1"><b>${esc(x.title)}</b><small>${{ saying: 'Daily saying', prayer: 'Prayer', verse: 'Verse', dhikr: 'Dhikr', holiday: 'Special day' }[x.type]}</small></span><span class="faint small">${new Date(x.at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('') || '<div class="small muted" style="padding:10px 12px 14px">No reminders yet: the first one arrives a couple of minutes after the app starts.</div>'}`;
       nb.classList.add('on'); break;
     }
     case 'sr': { const r = SR[+d.i]; $('#q').value = ''; $('#q-res').classList.remove('on'); r && r.run(); break; }
@@ -324,7 +324,7 @@ document.addEventListener('submit', async e => {
   if (kind === 'settings') {
     const s = S.settings;
     for (const k of ['focus', 'short', 'long', 'longEvery', 'dailyGoal', 'newCardsPerDay']) s[k] = +fd[k];
-    for (const k of ['autoBreak', 'autoFocus', 'sound', 'uiSound', 'notch', 'autostart', 'autoUpdate', 'updateNotify']) s[k] = !!fd[k];
+    for (const k of ['autoBreak', 'autoFocus', 'sound', 'uiSound', 'sayingReminders', 'notch', 'autostart', 'autoUpdate', 'updateNotify']) s[k] = !!fd[k];
     s.name = (fd.name || '').trim(); s.videoLang = (fd.videoLang || 'English').trim() || 'English';
     s.theme = fd.theme; document.body.classList.toggle('light', s.theme === 'light');
     if (!P.running) P.left = modeLen(P.mode);

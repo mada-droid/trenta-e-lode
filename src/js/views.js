@@ -122,6 +122,13 @@ const subjDot = s => `<span class="pill"><span class="dot" style="background:${s
 // ─── Views ───────────────────────────────────────────────────────────────
 const V = {};
 
+function dailySayingCard(now = new Date()) {
+  const q = DailySayings.current(now, islamicOn());
+  return `<section id="daily-saying" class="card daily-saying" data-until="${q.until}">
+    <h2>${esc(q.name)}</h2><blockquote>${esc(q.text)}</blockquote><small class="muted">${esc(q.source)}</small>
+  </section>`;
+}
+
 V.today = () => {
   const t = today(), tasks = planTasks(t), od = overdue(), d = SUBJ.def;
   const ph = phaseOf(t), pp = ph ? phaseProgress(ph) : planProgress(t);
@@ -160,6 +167,7 @@ V.today = () => {
     </div>
   </section>
   ${hasSubjects() ? '' : welcomeCard()}
+  ${dailySayingCard()}
   <section class="hero-row">
     <div class="hero">
       <div class="h-l">
@@ -729,6 +737,7 @@ V.settings = () => {
       <label class="f">New flashcards per day<input type="number" name="newCardsPerDay" min="0" max="50" value="${s.newCardsPerDay}"></label>
       <label class="row"><input type="checkbox" name="notch" ${s.notch ? 'checked' : ''}> When minimised, show the dynamic “notch” at the top of the screen</label>
       ${APPINFO.canAutostart ? `<label class="row"><input type="checkbox" name="autostart" ${s.autostart ? 'checked' : ''}> Start Trenta e Lode when I sign in to the computer</label>` : ''}
+      <label class="row"><input type="checkbox" name="sayingReminders" ${s.sayingReminders ? 'checked' : ''}> Show morning and evening saying reminders</label>
       <h2 style="margin:8px 0 0">Updates</h2>
       <label class="row"><input type="checkbox" name="autoUpdate" ${s.autoUpdate !== false ? 'checked' : ''}> Install updates automatically <span class="small muted">— downloaded in the background, installed when you close the app</span></label>
       <label class="row"><input type="checkbox" name="updateNotify" ${s.updateNotify !== false ? 'checked' : ''}> Tell me when a new version is available <span class="small muted">— a popup to update now or later</span></label>

@@ -28,6 +28,7 @@ const REPO = (PKG.repository && PKG.repository.url || '').replace(/^git\+/, '').
 const MEDIA_BASE = REPO + '/releases/download/backgrounds-v1/';
 let win, notch = null, pop = null;
 let hub = null;
+const DailySayings = require('./src/data/sayings.js');
 let prefs = {
   theme: 'dark', notch: true, islamic: true, prayerPopups: true, prayers: { dhuhr: true, asr: true, maghrib: true, isha: true }, prayerSound: true,
   adhkar: true, adhkarEvery: 10, verses: true, dndSim: true, hijriOffset: 0, holidayPopups: true, location: null, autostart: false,
@@ -128,7 +129,7 @@ app.whenReady().then(() => {
   if (!process.env.TL_SHOT) UPD.start();
   screen.on('display-added', refit);
   screen.on('display-removed', refit);
-  if (!process.env.TL_SHOT) { setInterval(schedTick, 15000); setTimeout(schedTick, 8000); }
+  if (!process.env.TL_SHOT) { setInterval(scheduleReminders, 15000); setTimeout(scheduleReminders, 8000); }
 });
 app.on('window-all-closed', () => app.quit());
 
@@ -620,6 +621,16 @@ function dhikrOrVerse(now = new Date()) {
   popState.n = (popState.n || 0) + 1;
   const verseTurn = prefs.verses && OFF.verses.length && (!prefs.adhkar || !OFF.adhkar.length || popState.n % 3 === 0);
   return verseTurn ? makeVerse(now) : prefs.adhkar ? makeDhikr(now) : null;
+}
+function scheduleReminders() {
+  schedTick();
+  const now = new Date();
+  if (!prefs.sayingReminders || !status.pomo || status.sim || (status.pomo.running && status.pomo.mode === 'focus')) return;
+  if (!DailySayings.reminderDue(now) || pop?.isVisible() || now - (popState.history[0]?.at || 0) < 60000) return;
+  const saying = DailySayings.current(now, prefs.islamic);
+  if (popState.lastSayingSlot === saying.slot) return;
+  popState.lastSayingSlot = saying.slot;
+  showPopup({ type: 'saying', ...saying });
 }
 function schedTick() {
   if (!prefs.islamic || !hub) return;
