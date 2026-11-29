@@ -5,7 +5,7 @@
 <p align="center"><b>A free, open-source study planner for university students.</b><br>
 Your subjects · a study plan built from your own files · Pomodoro with a lofi focus mode · flashcards and mock exams · prayer times for any city.</p>
 
-<p align="center"><a href="../../releases/latest"><b>⬇ Download for Windows</b></a> · <a href="#build-from-source">Build from source</a> · MIT license</p>
+<p align="center"><a href="https://github.com/mada-droid/trenta-e-lode/releases/download/v1.2.0/Trenta-e-Lode-Setup-1.2.0.exe"><b>⬇ Download for Windows</b></a> (installer, v1.2.0) · <a href="#install-on-windows">How to install</a> · <a href="#build-from-source">Build from source</a> · MIT license</p>
 
 > *Trenta e lode* ("thirty with honours") is the top grade at Italian universities. This app grew out of one student's exam preparation and is now free for everyone.
 
@@ -36,11 +36,29 @@ Your subjects · a study plan built from your own files · Pomodoro with a lofi 
 | ![Pomodoro](docs/screenshots/pomodoro.png) | ![Prayers](docs/screenshots/prayers.png) |
 | ![Focus mode](docs/screenshots/focus.png) | ![Tutorial](docs/screenshots/tour.png) |
 
-## Install
+## Install on Windows
 
-1. Download `Trenta-e-Lode-Setup-x.y.z.exe` (installer) or `Trenta-e-Lode-x.y.z-portable.exe` from the [latest release](../../releases/latest).
-2. Windows may show "Windows protected your PC" because the app is not code-signed: click **More info → Run anyway**.
-3. The setup wizard asks for your name (optional), your subjects and, if you want them, your city for prayer times. A short tour then shows you around; replay it any time with the **?** button.
+**You need one file: `Trenta-e-Lode-Setup-x.y.z.exe`.** Windows 10 or 11, 64-bit.
+
+1. Open the [latest release](../../releases/latest), scroll down to **Assets** and click **`Trenta-e-Lode-Setup-x.y.z.exe`** (about 120 MB). Or use the **⬇ Download for Windows** link at the top of this page.
+2. Open the downloaded file. Windows will probably show **"Windows protected your PC"**, because the app is not code-signed (signing certificates are expensive for a free project). Click **More info**, then **Run anyway**.
+3. Follow the installer (you can choose the folder; it adds a desktop shortcut) and start **Trenta e Lode**.
+4. The setup wizard asks for your name (optional), your subjects with their exam dates, and, if you want them, your city for prayer times. A short tour then shows you around; replay it any time with the **?** button.
+
+That's it: from now on the app **updates itself** when a new version is released (Settings → *Updates*).
+
+### Which file do I need?
+
+| File in *Assets* | What it is |
+|---|---|
+| **`Trenta-e-Lode-Setup-x.y.z.exe`** | ✅ **The installer: download this one.** Updates itself automatically. |
+| `Trenta-e-Lode-x.y.z-portable.exe` | Runs without installing (e.g. on a university PC or a USB stick). It tells you when a new version is out but does not update itself. |
+| `latest.yml`, `*.blockmap` | Used by the app for automatic updates. You don't need them. |
+| `Source code (zip / tar.gz)` | For developers. It does not run the app by itself: see [Build from source](#build-from-source). |
+
+**Uninstall:** Windows Settings → Apps → *Trenta e Lode* → Uninstall. Your study data stays on your computer, in your user folder and in the data folder you chose.
+
+**macOS and Linux:** there are no ready-made downloads yet; you can [build from source](#build-from-source) (`npm run dist:mac` / `npm run dist:linux`).
 
 ## How to use it
 
