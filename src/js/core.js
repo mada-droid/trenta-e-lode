@@ -103,7 +103,7 @@ const DEFAULT = () => ({
   subjects: [],
   settings: {
     name: '', focus: 25, short: 5, long: 15, longEvery: 4, dailyGoal: 8, autoBreak: true, autoFocus: false, sound: true, uiSound: true, sayingReminders: true, autoUpdate: true, updateNotify: true, theme: 'dark', newCardsPerDay: 12,
-    subject: '', notch: true, notchStyle: 'notch', aiVia: {}, hub: '', videoLang: 'English', lofi: { src: 'gen', vol: 0.6, auto: true }, zenBg: 'collina',
+    subject: '', notch: true, notchStyle: 'notch', aiVia: {}, hub: '', videoLang: 'English', lofi: { src: 'gen', vol: 0.6, auto: true, station: null }, zenBg: 'collina', playlist: [], plShuffle: false, customBgs: [], timerBg: true, closeToTray: true,
     islamic: true, location: null, prayerPopups: true, prayers: { dhuhr: true, asr: true, maghrib: true, isha: true }, prayerSound: true,
     adhkar: true, adhkarEvery: 10, verses: true, dndSim: true, hijriOffset: 0, holidayPopups: true, autostart: false,
   },
@@ -119,7 +119,7 @@ function sendPrefs() {
   const s = S.settings;
   window.api.prefs({ theme: s.theme, notch: s.notchStyle !== 'off', notchStyle: s.notchStyle, hub: OFFL.hub, islamic: s.islamic, location: s.location, prayerPopups: s.prayerPopups, prayers: s.prayers, prayerSound: s.prayerSound,
     adhkar: s.adhkar, adhkarEvery: s.adhkarEvery, verses: s.verses, dndSim: s.dndSim, hijriOffset: s.hijriOffset, holidayPopups: s.holidayPopups, autostart: !!s.autostart,
-    sayingReminders: s.sayingReminders, autoUpdate: s.autoUpdate !== false, updateNotify: s.updateNotify !== false });
+    sayingReminders: s.sayingReminders, autoUpdate: s.autoUpdate !== false, updateNotify: s.updateNotify !== false, closeToTray: s.closeToTray !== false });
 }
 const islamicOn = () => S.settings.islamic !== false;
 
@@ -397,32 +397,58 @@ function toggleNoise() {
   src.connect(g).connect(audio.destination); src.start(); noise = src; return true;
 }
 
-// ─── Lofi: generated offline (lofi.js) or a YouTube live radio ───────────
+// ─── Lofi: generated offline (lofi.js), your playlist, a world station (media.js) or a YouTube live radio ───
 // Online sources are stored by NAME, not by video ID: live radios are restarted with new IDs,
 // so the main process searches YouTube's live results for them (cached, re-checked on error).
 const LOFI_SRC = [
   ['gen', 'Offline lofi (generated)', 'Always available, even without internet'],
+  ['mine', 'My playlist', 'Your own music, videos and YouTube links'],
+  ['station', 'World radio', 'A live station from anywhere in the world'],
   ['lg-study', 'Lofi Girl · lofi hip hop radio', 'YouTube live · beats to relax/study to', { q: 'lofi girl lofi hip hop radio beats to relax study to', ch: 'Lofi Girl', words: ['lofi hip hop radio', 'study'], fallback: 'jfKfPfyJRdk' }],
   ['lg-jazz', 'Lofi Girl · jazz lofi radio', 'YouTube live · beats to chill/study to', { q: 'lofi girl jazz lofi radio', ch: 'Lofi Girl', words: ['jazz'], fallback: 'E2vONfzoyRI' }],
   ['ch-radio', 'Chillhop · lofi hip hop radio', 'YouTube live · beats to study/relax to', { q: 'chillhop music lofi hip hop radio beats to study relax', ch: 'Chillhop Music', words: ['lofi hip hop radio'], fallback: '7NOSDKb0HlU' }],
   ['ch-jazzy', 'Chillhop · jazzy & lofi beats', 'YouTube live · Chillhop Radio', { q: 'chillhop radio jazzy lofi hip hop beats', ch: 'Chillhop Music', words: ['jazzy'], fallback: '5yx6BWlEVcY' }],
   ['lg-synth', 'Lofi Girl · synthwave radio', 'YouTube live · beats to chill/game to', { q: 'lofi girl synthwave radio', ch: 'Lofi Girl', words: ['synthwave'], fallback: '4xDzrJKXOOY' }],
 ];
-const lofiOnline = () => S.settings.lofi.src !== 'gen';
+const lofiOnline = () => !!(LOFI_SRC.find(x => x[0] === S.settings.lofi.src) || [])[3]; // a YouTube live radio
 let lofiOn = false;
-Lofi.onChange(() => { tick(); if (zen) zenPanels(); });
-function lofiName() { const s = S.settings.lofi.src; return s === 'gen' ? Lofi.name : (LOFI_SRC.find(x => x[0] === s) || [])[1] || 'Radio'; }
+Lofi.onChange(() => { tick(); if (zen) zenPanels(); const s = MEDIA.kind === 'gen' && $('#media .rhd small'); if (s) s.textContent = Lofi.name; });
+function lofiName() {
+  const s = S.settings.lofi.src;
+  if (s === 'gen') return Lofi.name;
+  if (s === 'mine') { const it = plList()[MEDIA.pi]; return it ? it.t || it.f || 'YouTube' : 'My playlist'; }
+  if (s === 'station') return (S.settings.lofi.station || {}).name || 'World radio';
+  return (LOFI_SRC.find(x => x[0] === s) || [])[1] || 'Radio';
+}
 function lofiPlay() {
   const L = S.settings.lofi;
-  if (L.src === 'gen') { radioStop(); Lofi.volume(L.vol); Lofi.play(); }
-  else { Lofi.pause(); radioEnsure(L.src, true); }
+  if (MEDIA.kind && !MEDIA.lofi) mediaStop(); // a Materials file was playing
+  if (L.src === 'gen') { radioStop(); Lofi.volume(L.vol); Lofi.play(); mediaGen(); }
+  else if (L.src === 'mine' || L.src === 'station') {
+    radioStop(); Lofi.pause();
+    const resume = MEDIA.lofi && MEDIA.src === L.src && (L.src !== 'station' || MEDIA.stationId === (L.station || {}).id) && $('#media audio, #media video');
+    if (resume) { $('#media').classList.add('on'); if (L.src === 'station') { const el = mediaEl(); el.src = stationUrl(L.station.url); } mediaEl().play().catch(() => {}); }
+    else if (L.src === 'mine') { if (!plPlay()) { lofiOn = false; syncLofiUI(); return; } }
+    else { if (!L.station) { toast('Pick a station on the world map first'); lofiOn = false; syncLofiUI(); return go('radio'); } mediaStation(L.station); MEDIA.stationId = L.station.id; }
+    MEDIA.src = L.src;
+  }
+  else { Lofi.pause(); mediaStop(true); radioEnsure(L.src, true); }
   lofiOn = true; syncLofiUI();
 }
-function lofiPause() { Lofi.pause(); radioPause(); lofiOn = false; syncLofiUI(); }
+function lofiPause() {
+  Lofi.pause(); radioPause();
+  if (MEDIA.lofi) {
+    if (MEDIA.kind === 'gen') mediaStop(true);
+    else if (MEDIA.kind === 'yt') mediaStop(true);
+    else { const el = mediaEl(); if (el) el.pause(); if (MEDIA.kind === 'station' && el) el.removeAttribute('src'); $('#media').classList.remove('on'); }
+  }
+  lofiOn = false; syncLofiUI();
+}
 function lofiToggle() { lofiOn ? lofiPause() : lofiPlay(); }
 function lofiSetSrc(v) {
   const was = lofiOnline(); S.settings.lofi.src = v; save();
-  if (v === 'gen') radioStop(); else if (!lofiOn) radioEnsure(v, false);
+  mediaStop(true);
+  if (!lofiOnline()) radioStop(); else if (!lofiOn) radioEnsure(v, false);
   if (lofiOn) lofiPlay();
   if (zen) { if (was !== lofiOnline()) zenBuild(); else { zenPanels(); zenLayout(); } } else render();
 }
@@ -433,6 +459,7 @@ function radioCmd(func, args = []) { const f = $('#radio-yt'); if (f && f.conten
 function radioHead(msg) { return `<div class="rhd">${ic('music', 14)}<span>${esc(msg || lofiName())}</span><button data-a="lofi-stop" title="Stop">${ic('x', 14)}</button></div>`; }
 async function radioEnsure(key, play) {
   const src = LOFI_SRC.find(x => x[0] === key); if (!src || !src[3]) return;
+  if (play) mediaStop(true);
   const r = $('#radio');
   RADIO.want = play; r.classList.toggle('on', play);
   if (RADIO.key === key && (RADIO.id || RADIO.busy)) { if (play && RADIO.ready) radioCmd('playVideo'); return; }
@@ -484,7 +511,13 @@ window.addEventListener('message', e => {
   if (d.event === 'infoDelivery' && d.info && d.info.playerState != null) RADIO.state = d.info.playerState;
   if (RADIO.state === 1) RADIO.fails = 0;
 });
-function syncLofiUI() { document.querySelectorAll('[data-a=lofi-toggle]').forEach(b => { b.classList.toggle('on', lofiOn); b.innerHTML = lofiOn ? `${ic('pause', 14)} Pause music` : `${ic('music', 14)} Lofi`; }); if (zen) zenPanels(); }
+function syncLofiUI() {
+  document.querySelectorAll('[data-a=lofi-toggle]').forEach(b => {
+    b.classList.toggle('on', lofiOn);
+    b.innerHTML = b.closest('#media, .wr-now') ? ic(lofiOn ? 'pause' : 'play', 14) + (b.closest('.wr-now') ? (lofiOn ? ' Pause' : ' Play') : '') : lofiOn ? `${ic('pause', 14)} Pause music` : `${ic('music', 14)} Music`;
+  });
+  if (zen) zenPanels();
+}
 
 // ─── Tick: timer UIs, notch status ───────────────────────────────────────
 const clock = ms => { const s = Math.ceil(ms / 1000); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };

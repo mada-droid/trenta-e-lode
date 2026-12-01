@@ -12,6 +12,21 @@ const ZBG = {
   foresta: { t: 'Sunken forest', f: 'lofi-sunken-forest.mp4', img: 'sunken-forest.jpg' },
 };
 const BGSTATE = {}, BGPROG = {};
+// Backgrounds: the six built-in scenes, plus your own pictures and videos (Data folder/Media/Custom backgrounds).
+const bgCustom = () => S.settings.customBgs || [];
+const bgKeys = () => [...Object.keys(ZBG), ...bgCustom().map(c => c.id)];
+function bgOf(k) {
+  const c = bgCustom().find(x => x.id === k);
+  if (c) { const src = urlIn('Media', 'Custom backgrounds', c.f); return { t: c.t, kind: c.kind, src, poster: c.kind === 'image' ? src : '', have: true, custom: true }; }
+  const b = ZBG[k] || ZBG.collina;
+  return { t: b.t, kind: 'video', src: `${OFFL.hubUrl}/Media/${b.f}`, poster: `../assets/backgrounds/${b.img}`, have: BGSTATE[b.f] === true, f: b.f };
+}
+// The picture or video of a background (a built-in scene not downloaded yet shows its still picture).
+function bgMedia(bg, id) {
+  if (bg.kind === 'image') return `<img class="zposter zken" src="${esc(bg.src)}" alt="">`;
+  if (bg.have) return `<video ${id ? `id="${id}"` : ''} src="${esc(bg.src)}" ${bg.poster ? `poster="${esc(bg.poster)}"` : ''} autoplay loop muted playsinline></video>`;
+  return `<img class="zposter" src="${esc(bg.poster)}" alt="">`;
+}
 async function refreshBgState() {
   try { Object.assign(BGSTATE, await window.api.bgStatus(Object.values(ZBG).map(b => b.f))); } catch (e) { console.warn(e); }
 }
@@ -36,10 +51,9 @@ function zenOn() {
   zenBuild();
 }
 function zenBuild() {
-  const z = $('#zen'), yt = lofiOnline(), bg = ZBG[S.settings.zenBg] || ZBG.collina, have = BGSTATE[bg.f] === true;
+  const z = $('#zen'), yt = lofiOnline(), bg = bgOf(S.settings.zenBg), have = bg.have;
   document.body.classList.toggle('zen-yt', yt); z.classList.remove('novideo');
-  const media = yt ? '' : have ? `<video id="zv" src="${OFFL.hubUrl}/Media/${bg.f}" poster="../assets/backgrounds/${bg.img}" autoplay loop muted playsinline></video>`
-    : `<img class="zposter" src="../assets/backgrounds/${bg.img}" alt=""><div class="z-dl" id="z-dl">Downloading the animated scene… ${BGPROG[bg.f] || 0}%</div>`;
+  const media = yt ? '' : have ? bgMedia(bg, 'zv') : `${bgMedia(bg)}<div class="z-dl" id="z-dl">Downloading the animated scene… ${BGPROG[bg.f] || 0}%</div>`;
   z.innerHTML = `${media}<div class="z-shade"></div>
     <div id="z-ring" class="glass"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="94" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="3.2"/><circle id="z-prog" cx="100" cy="100" r="94" fill="none" stroke-width="3.2" stroke-linecap="round" transform="rotate(-90 100 100)"/></svg>
       <div class="z-in"><div id="z-mode"></div><div id="z-time"></div><div id="z-task" class="ell"></div></div></div>
@@ -47,7 +61,7 @@ function zenBuild() {
     <div class="z-bar"><button class="zb" data-a="pomo-toggle" id="z-toggle"></button><button class="zb sm" data-a="pomo-skip" title="Skip">${ic('skip', 18)}</button><button class="zb sm" data-a="lofi-toggle-z" title="Music">${ic('music', 18)}</button>${yt ? '' : `<button class="zb sm" data-a="zen-bg" title="Change scene: ${esc(bg.t)}">${ic('image', 18)}</button>`}<button class="zb sm" data-a="zen-off" title="Exit (Esc)">${ic('x', 18)}</button></div>
     <div class="z-brand"><span class="logo-s"></span>Trenta e Lode · Focus${yt ? ' · ' + esc(lofiName()) : ' · ' + esc(bg.t)}</div>`;
   const v = $('#zv'); if (v) v.addEventListener('error', () => z.classList.add('novideo'));
-  if (!yt && !have) bgDownload(bg.f);
+  if (!yt && !have && bg.f) bgDownload(bg.f);
   zenPanels(); zenLayout(); tick(); zenWake();
 }
 function zenOff() { if (!zen) return; zen = false; document.body.classList.remove('zen', 'zen-yt'); $('#zen').innerHTML = ''; radioCover(); window.api.fullscreen(false); render(); }

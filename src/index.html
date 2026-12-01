@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob:; style-src 'self' 'unsafe-inline' file:; font-src 'self' file: data:; media-src 'self' file: blob:; img-src 'self' file: data: https://i.ytimg.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob:; style-src 'self' 'unsafe-inline' file:; font-src 'self' file: data:; media-src 'self' file: blob: https: tlstream:; img-src 'self' file: data: https: http:; frame-src https://www.youtube-nocookie.com https://www.youtube.com">
   <title>Trenta e Lode</title>
   <link rel="stylesheet" href="../node_modules/katex/dist/katex.min.css">
   <link rel="stylesheet" href="theme.css">
@@ -22,6 +22,7 @@
   <div id="compact"></div>
   <div id="zen"></div>
   <div id="radio"></div>
+  <div id="media"></div>
   <div id="toast"></div>
   <div id="modal" class="hidden"><div class="modal-box"></div></div>
   <div id="onb" class="hidden"><div class="onb-wbar"><div class="wctl"><button data-w="min" title="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6.5h8"/></svg></button><button data-w="max" title="Maximise / restore"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.6"/></svg></button><button data-w="close" class="x" title="Close"><svg viewBox="0 0 12 12"><path d="m2.5 2.5 7 7m0-7-7 7"/></svg></button></div></div><div class="onb-box"></div></div>
@@ -35,6 +36,9 @@
   <script src="data/sayings.js"></script>
   <script src="js/core.js"></script>
   <script src="js/views.js"></script>
+  <script src="data/world-map.js"></script>
+  <script src="js/media.js"></script>
+  <script src="js/radio.js"></script>
   <script src="js/zen.js"></script>
   <script src="js/onboarding.js"></script>
   <script src="general.js"></script>

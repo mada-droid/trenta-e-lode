@@ -5,7 +5,7 @@
 const VIEWS = () => [
   ['Study', [['today', 'Today'], ['plan', 'Study plan'], ['todo', 'To-do'], ['done', 'Completed'], ['pomodoro', 'Pomodoro']]],
   ['Subject', [['topics', 'Topics'], ['videos', 'Videos'], ['review', 'Flashcards'], ['mocks', 'Mock exams'], ['mistakes', 'Mistakes log'], ['formulas', 'Formula sheet']]],
-  ['You', [['stats', 'Statistics'], ...(islamicOn() ? [['prayers', 'Prayers']] : []), ['materials', 'Materials']]],
+  ['You', [['stats', 'Statistics'], ...(islamicOn() ? [['prayers', 'Prayers']] : []), ['materials', 'Materials'], ['radio', 'World radio']]],
 ];
 const VIEW_TITLE = () => Object.fromEntries([...VIEWS().flatMap(g => g[1]), ['settings', 'Settings']]);
 let view = 'today', sub = {};
@@ -15,7 +15,7 @@ function menu() {
   const od = overdue().length, due = dueCards().length, d = SUBJ.def;
   const b = id => id === 'today' && od ? `<span class="badge">${od}</span>` : id === 'review' && due ? `<span class="badge acc">${due}</span>` : id === 'prayers' && HOL ? `<span class="badge gold">☪</span>` : '';
   $('#subj').innerHTML = hasSubjects() ? `<button class="subj-btn" data-a="subj-menu"><span class="sw" style="background:${d.color}">${esc(d.name.slice(0, 2))}</span><span class="nm"><b>${esc(short(d))}</b><small>${esc(d.code ? d.code + ' · ' : '')}${d.exam ? (d.exam >= today() ? 'exam ' + fmtDay(d.exam, { day: 'numeric', month: 'short' }) : 'exam done') : 'no exam date'}</small></span>${ic('chevron', 16)}</button>
-    <div class="subj-list ${sub_menu ? 'on' : ''}">${subjects().map(s => `<button class="${s.id === CUR ? 'on' : ''}" data-a="subj-pick" data-id="${s.id}"><span class="dot" style="background:${s.color}"></span><span><b>${esc(s.name)}</b><small>${esc(s.code || '')}${s.exam ? (s.code ? ' · ' : '') + 'exam ' + fmtDay(s.exam, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></span></button>`).join('')}
+    <div class="subj-list ${sub_menu ? 'on' : ''}">${subjects().map(s => `<div class="subj-li"><button class="${s.id === CUR ? 'on' : ''}" data-a="subj-pick" data-id="${s.id}"><span class="dot" style="background:${s.color}"></span><span><b>${esc(s.name)}</b><small>${esc(s.code || '')}${s.exam ? (s.code ? ' · ' : '') + 'exam ' + fmtDay(s.exam, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></span></button><button class="subj-ed" data-a="subj-edit" data-id="${s.id}" title="Edit or delete ${esc(s.name)}">${ic('edit', 15)}</button></div>`).join('')}
       <button data-a="subj-add" class="add"><span class="dot" style="background:transparent;border:1.5px dashed currentColor"></span><span><b>+ Add a subject</b></span></button></div>`
     : `<button class="subj-btn" data-a="subj-add"><span class="sw" style="background:var(--accent)">+</span><span class="nm"><b>Add a subject</b><small>to start planning</small></span></button>`;
   $('#menu').innerHTML = VIEWS().map(([g, items]) => `<div class="grp">${g}</div>` + items.map(([id, t]) => `<button class="${view === id ? 'on' : ''}" data-go="${id}" data-nav="${id}"><span class="ic">${ic(id, 19)}</span><span class="lb">${t}</span>${b(id)}</button>`).join('')).join('')
@@ -349,10 +349,28 @@ function todoForm() {
 }
 
 function zenGallery() {
-  return `<div class="card zen-card"><div class="row"><h2 style="margin:0">Full-screen background</h2><span class="sp"></span><button class="btn sm" data-a="zen">${ic('expand', 14)} Full screen</button></div>
-    <div class="small muted" style="margin:4px 0 10px">${lofiOnline() ? 'With a YouTube live radio selected, the background is the live stream itself. Choose the offline lofi to use these animated scenes.' : 'Pick the 120-second animated scene before going full screen. Each one is downloaded once (about 60–120 MB) the first time you use it.'}</div>
-    <div class="zgal ${lofiOnline() ? 'dim' : ''}">${Object.entries(ZBG).map(([k, b]) => `<button class="zth ${S.settings.zenBg === k ? 'on' : ''}" data-a="zen-pick" data-k="${k}" title="${esc(b.t)}"><img src="../assets/backgrounds/${b.img}" alt=""><span>${esc(b.t)}${BGSTATE[b.f] === true ? '' : BGPROG[b.f] != null ? ` · ${BGPROG[b.f]}%` : ' · ⤓'}</span></button>`).join('')}</div>
+  return `<div class="card zen-card"><div class="row"><h2 style="margin:0">Background (screensaver)</h2><span class="sp"></span><button class="btn sm" data-a="zen">${ic('expand', 14)} Full screen</button></div>
+    <div class="small muted" style="margin:4px 0 10px">${lofiOnline() ? 'With a YouTube live radio selected, the full-screen background is the live stream itself; the timer above still uses the scene you pick here.' : 'Pick a scene, or add your own picture or video. It shows behind the timer and in full screen. Built-in scenes are downloaded once (about 60–120 MB).'}</div>
+    <div class="zgal">${Object.entries(ZBG).map(([k, b]) => `<button class="zth ${S.settings.zenBg === k ? 'on' : ''}" data-a="zen-pick" data-k="${k}" title="${esc(b.t)}"><img src="../assets/backgrounds/${b.img}" alt=""><span>${esc(b.t)}${BGSTATE[b.f] === true ? '' : BGPROG[b.f] != null ? ` · ${BGPROG[b.f]}%` : ' · ⤓'}</span></button>`).join('')}
+      ${bgCustom().map(c => { const src = urlIn('Media', 'Custom backgrounds', c.f); return `<button class="zth mine ${S.settings.zenBg === c.id ? 'on' : ''}" data-a="zen-pick" data-k="${c.id}" title="${esc(c.t)}">${c.kind === 'video' ? `<video src="${esc(src)}#t=1" muted preload="metadata"></video>` : `<img src="${esc(src)}" alt="">`}<span>${c.kind === 'video' ? '🎞 ' : '🖼 '}${esc(c.t)}</span><i class="zdel" data-a="bg-del" data-k="${c.id}" title="Remove">×</i></button>`; }).join('')}
+      <button class="zth add" data-a="bg-add" title="Add your own picture or video"><span class="plus">＋</span><span>Your own picture or video</span></button></div>
+    <label class="row small" style="margin-top:10px"><input type="checkbox" data-a="pref" data-k="timerBg" ${S.settings.timerBg !== false ? 'checked' : ''}> Show it behind the timer too</label>
   </div>`;
+}
+const POMO_PRESETS = [[25, 5, 15], [50, 10, 20], [90, 20, 30], [15, 3, 10]];
+// The music source details under the list: your playlist, or the station from the world map.
+function lofiExtra(L) {
+  if (L.src === 'mine') {
+    const items = plList(), playing = lofiOn && L.src === 'mine';
+    return `<div class="pl"><div class="pl-list">${items.length ? items.map((it, i) => `<div class="pl-it ${playing && MEDIA.pi === i ? 'on' : ''}"><button class="pl-pl" data-a="pl-play" data-i="${i}" title="Play">${playing && MEDIA.pi === i ? '<span class="eq"><i></i><i></i><i></i><i></i></span>' : it.yt ? '▶' : '♪'}</button><span class="ell" title="${esc(it.t || it.f || '')}">${esc(it.t || it.f || 'YouTube')}</span><small class="faint">${it.yt ? 'YouTube' : esc((it.f || '').split('.').pop().toUpperCase())}</small><button class="pl-x" data-a="pl-del" data-i="${i}" title="Remove">×</button></div>`).join('') : '<div class="small muted" style="padding:6px 2px">Empty: add your music files or YouTube links.</div>'}</div>
+      <div class="row wrap" style="margin-top:8px"><button class="btn sm" data-a="pl-add">＋ Add music or videos…</button><form data-form="pl-yt" class="row pl-yt"><input name="u" type="text" placeholder="or paste a YouTube link"><button class="btn sm">Add</button></form></div>
+      <label class="row small" style="margin-top:6px"><input type="checkbox" data-a="pref" data-k="plShuffle" ${S.settings.plShuffle ? 'checked' : ''}> Shuffle</label></div>`;
+  }
+  if (L.src === 'station') {
+    const st = L.station;
+    return `<div class="row small" style="margin-top:8px">${st ? `📻 <b class="ell">${esc(st.name)}</b> ${ccFlag(st.cc)}` : '<span class="muted">No station yet.</span>'}<span class="sp"></span><button class="btn sm" data-go="radio">🌍 ${st ? 'Change' : 'Open the world map'}</button></div>`;
+  }
+  return '';
 }
 V.pomodoro = () => {
   const t = today(), n = pomodoriOn(t), goal = S.settings.dailyGoal;
@@ -363,8 +381,10 @@ V.pomodoro = () => {
   return `
   <h1>Pomodoro</h1><p class="sub">${S.settings.focus} minutes of focus, ${S.settings.short} of break, a long break of ${S.settings.long} every ${S.settings.longEvery}. Phone in another room.</p>
   <div class="grid" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start">
-    <div class="grid"><div class="card pomo">
+    <div class="grid"><div class="card pomo ${S.settings.timerBg !== false ? 'has-bg' : ''}">${S.settings.timerBg !== false ? `<div class="pomo-bg">${bgMedia(bgOf(S.settings.zenBg))}</div>` : ''}
       <div class="modes">${['focus', 'short', 'long'].map(m => `<button class="${P.mode === m ? 'on' : ''}" data-a="pomo-mode" data-m="${m}">${MODE_LABEL[m]}</button>`).join('')}</div>
+      <div class="pomo-len"><span class="small">Lengths</span>${POMO_PRESETS.map(([f, s, l]) => `<button class="chip-btn ${S.settings.focus === f && S.settings.short === s && S.settings.long === l ? 'on' : ''}" data-a="pomo-preset" data-f="${f}" data-s="${s}" data-l="${l}" title="${f} min focus · ${s} min break · ${l} min long break">${f}/${s}</button>`).join('')}<button class="chip-btn ${sub.lenEdit ? 'on' : ''}" data-a="pomo-len-edit">Custom…</button></div>
+      ${sub.lenEdit ? `<div class="pomo-lens">${[['focus', 'Focus', 1, 180], ['short', 'Break', 1, 60], ['long', 'Long break', 1, 90], ['longEvery', 'Long break every', 1, 12]].map(([k, t, a, b]) => `<label class="f">${t}<input type="number" min="${a}" max="${b}" value="${S.settings[k]}" data-a="pref-num" data-k="${k}"></label>`).join('')}</div>` : ''}
       <div class="ring" style="margin:22px 0">
         <svg width="320" height="320"><circle cx="160" cy="160" r="145" fill="none" stroke="var(--panel3)" stroke-width="14"/><circle id="ring-prog" cx="160" cy="160" r="145" fill="none" stroke-width="14" stroke-linecap="round"/></svg>
         <div class="in"><div class="mode" id="ring-mode"></div><div class="time" id="ring-time"></div><div class="small muted ell" style="max-width:220px">${esc(P.task?.title || 'No task linked')}</div></div>
@@ -384,7 +404,8 @@ V.pomodoro = () => {
       <div class="card lofi-card"><div class="row"><h2 style="margin:0">Lofi music</h2><span class="sp"></span>${lofiOn ? '<span class="eq"><i></i><i></i><i></i><i></i></span>' : ''}</div>
         <div class="small muted" style="margin:4px 0 10px">${lofiOn ? '♫ ' + esc(lofiName()) : 'Paused'}</div>
         <div class="lsrc">${LOFI_SRC.map(([id, l, d]) => `<label class="${L.src === id ? 'on' : ''}"><input type="radio" name="lsrc" data-a="lofi-src" value="${id}" ${L.src === id ? 'checked' : ''}><span><b>${esc(l)}</b><small>${esc(d)}</small></span></label>`).join('')}</div>
-        ${L.src !== 'gen' ? `<div class="small muted" style="margin-top:8px">${RADIO.busy ? 'Looking for the live stream on YouTube…' : RADIO.id ? `📡 On air: <b>${esc(RADIO.title || RADIO.id)}</b>` : 'The live stream is looked up on YouTube by name when you press play.'}</div>` : ''}
+        ${lofiExtra(L)}
+        ${lofiOnline() ? `<div class="small muted" style="margin-top:8px">${RADIO.busy ? 'Looking for the live stream on YouTube…' : RADIO.id ? `📡 On air: <b>${esc(RADIO.title || RADIO.id)}</b>` : 'The live stream is looked up on YouTube by name when you press play.'}</div>` : ''}
         <div class="row" style="margin-top:10px"><span class="small muted">Volume</span><input type="range" min="0" max="1" step="0.05" value="${L.vol}" data-a="lofi-vol" style="flex:1"><button class="btn sm" data-a="lofi-next" title="Next">⏭</button></div>
         <label class="row small" style="margin-top:8px"><input type="checkbox" data-a="lofi-auto" ${L.auto ? 'checked' : ''}> Starts by itself during focus and stops on breaks</label>
       </div>
@@ -697,6 +718,7 @@ V.materials = () => {
     return `<button class="scard ${s.id === sel.id ? 'on' : ''}" data-a="ms" data-id="${s.id}" style="--c:${s.color}"><span class="band"></span><small>${esc(s.code || ' ')}</small><b>${esc(s.name)}</b><span class="row small"><span>${plural(n, 'file')}</span><span class="sp"></span><span class="faint">${s.exam ? 'exam ' + fmtDay(s.exam, { day: 'numeric', month: 'short' }) : 'no exam date'}</span></span></button>`; }).join('')}
     <button class="scard add" data-a="subj-add"><span class="band"></span><small>&nbsp;</small><b>+ Add a subject</b><span class="row small faint">name, exam date, colour</span></button></div>
   <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;margin-top:16px">
+    ${subjInfoLine(sel)}
     <div class="grid">
       <div class="card"><h2>1 · Upload files · ${esc(short(sel))}</h2>
         <form data-form="upload" class="grid">
@@ -707,7 +729,7 @@ V.materials = () => {
         </form></div>
       <div class="card reload-card"><div class="row"><h2 style="margin:0">2 · Build the plan</h2><span class="sp"></span>${auto ? `<span class="small faint">last built ${fmtDay(auto.gen, { day: 'numeric', month: 'short' })}</span>` : ''}</div>
         <p class="small muted">${notPlanned.length ? `<b>${plural(notPlanned.length, 'file')}</b> not in the plan yet.` : all.length ? 'All files are in the plan ✓' : 'Upload some files first.'} Reload turns every topic folder into tasks (study, practice, review), spreads them until ${sel.exam ? 'the exam on <b>' + fmtDay(sel.exam, { day: 'numeric', month: 'long' }) + '</b>' : 'you finish (add an exam date to plan backwards from it)'}, and keeps everything you already ticked off.</p>
-        <div class="row"><button class="btn cta" data-a="reload-plan">${ic('refresh', 15)} Reload & build plan</button><button class="btn sm ghost" data-a="subj-edit" data-id="${sel.id}">Exam date…</button></div></div>
+        <div class="row"><button class="btn cta" data-a="reload-plan">${ic('refresh', 15)} Reload & build plan</button><button class="btn sm ghost" data-a="subj-edit" data-id="${sel.id}">Edit subject…</button></div></div>
       <div class="card ai-card"><div class="row"><span class="spark">${ic('spark', 22)}</span><h2 style="margin:0">3 · Ask an AI (optional)</h2></div>
         <p class="small muted">${fresh.length ? `An AI can read ${fresh.length === all.length ? 'your' : 'the ' + plural(fresh.length, 'new')} ${fresh.length === 1 ? 'file' : 'files'}` : all.length ? `All ${plural(all.length, 'file')} have been processed by an AI already ✓. You can still ask with a note` : 'Upload files first, or ask with a note'} and write real topics, objectives, YouTube videos (in ${esc(S.settings.videoLang)}), flashcards and a smarter calendar.</p>
         <div class="ai-pick">${AIS.filter(([k]) => k !== 'claude-code' || HAS_CLAUDE).map(([k, l, d]) => `<button class="${ai === k ? 'on' : ''}" data-a="ai-pick" data-k="${k}"><b>${l}</b><small>${d}</small></button>`).join('')}</div>
@@ -721,7 +743,7 @@ V.materials = () => {
     </div>
     <div class="card"><div class="row"><h2 style="margin:0">Files of ${esc(short(sel))}</h2><span class="sp"></span><button class="btn sm ghost" data-a="open-folder" data-k="${esc('Subjects/' + sel.folder)}">${ic('folder', 14)} Open folder</button></div>
       ${Object.keys(sd.files || {}).length ? Object.entries(sd.files).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })).map(([arg, fs]) => `<div class="arg"><div class="row"><span>${ic('folder', 16)}</span><b>${esc(arg)}</b><span class="faint small">${plural(fs.length, 'file')}</span></div>
-        ${fs.map(f => { const rel = arg + '/' + f.name, st = fileStatus(rel); return `<div class="frow"><span>${ic('file', 15)}</span><span class="ell" style="flex:1" title="${esc(f.name)}">${esc(f.name)}</span><span class="pill st-${st}">${ST[st]}</span><span class="faint small">${(f.size / 1048576).toFixed(1)} MB</span><button class="btn sm ghost" data-a="fopen" data-rel="${esc(sel.folder + '/' + rel)}">Open</button></div>`; }).join('')}</div>`).join('') : '<div class="empty">No files for this subject yet.</div>'}
+        ${fs.map(f => { const rel = arg + '/' + f.name, st = fileStatus(rel); return `<div class="frow"><span>${ic('file', 15)}</span><span class="ell" style="flex:1" title="${esc(f.name)}">${esc(f.name)}</span><span class="pill st-${st}">${ST[st]}</span><span class="faint small">${(f.size / 1048576).toFixed(1)} MB</span>${isMediaFile(f.name) ? `<button class="btn sm" data-a="fplay" data-rel="${esc(sel.folder + '/' + rel)}" title="Play it here">▶ Play</button>` : ''}<button class="btn sm ghost" data-a="fopen" data-rel="${esc(sel.folder + '/' + rel)}">Open</button></div>`; }).join('')}</div>`).join('') : '<div class="empty">No files for this subject yet.</div>'}
     </div>
   </div>`;
 };
@@ -759,6 +781,7 @@ V.settings = () => {
       <label class="f">New flashcards per day<input type="number" name="newCardsPerDay" min="0" max="50" value="${s.newCardsPerDay}"></label>
       <label class="f">When minimised, show<select name="notchStyle"><option value="notch" ${s.notchStyle === 'notch' ? 'selected' : ''}>The dynamic notch at the top of the screen</option><option value="bubble" ${s.notchStyle === 'bubble' ? 'selected' : ''}>A glossy bubble on the right edge (takes the colours of your desktop)</option><option value="off" ${s.notchStyle === 'off' ? 'selected' : ''}>Nothing (minimise to the taskbar)</option></select></label>
       ${APPINFO.canAutostart ? `<label class="row"><input type="checkbox" name="autostart" ${s.autostart ? 'checked' : ''}> Start Trenta e Lode when I sign in to the computer</label>` : ''}
+      <label class="row"><input type="checkbox" name="closeToTray" ${s.closeToTray !== false ? 'checked' : ''}> Keep running in the hidden icons when I close the window <span class="small muted">— the timer, music and reminders keep going; quit from the tray icon</span></label>
       <label class="row"><input type="checkbox" name="sayingReminders" ${s.sayingReminders ? 'checked' : ''}> Show morning and evening saying reminders</label>
       <h2 style="margin:8px 0 0">Updates</h2>
       <label class="row"><input type="checkbox" name="autoUpdate" ${s.autoUpdate !== false ? 'checked' : ''}> Install updates automatically <span class="small muted">— downloaded in the background, installed when you close the app</span></label>
@@ -778,13 +801,46 @@ V.settings = () => {
   </div>`;
 };
 let REPO_URL = 'https://github.com/';
+// ─── Subject: edit form, and the course information found online from its code ───
+let SUBJ_INFO = null, SUBJ_LOOK = null;
+function subjInfoHtml() {
+  const i = SUBJ_INFO;
+  if (i) return `<div class="look-pick"><div class="row"><b class="ell">✓ ${esc(i.title || i.url)}</b><span class="sp"></span><button type="button" class="btn sm ghost" data-a="subj-info-clear">Remove</button></div>
+    <a class="small" href="#" data-a="ext" data-u="${esc(i.url)}">${esc(i.url)}</a>${lookFacts(i.facts)}</div>`;
+  if (SUBJ_LOOK === 'busy') return '<div class="look-res"><div class="rload"><span class="spin"></span> Searching online…</div></div>';
+  if (SUBJ_LOOK && SUBJ_LOOK.error) return `<div class="small muted">${esc(SUBJ_LOOK.error)}</div>`;
+  if (SUBJ_LOOK && SUBJ_LOOK.results) return SUBJ_LOOK.results.length ? `<div class="look-res">${SUBJ_LOOK.results.map((r, n) => `<div class="look-it"><div class="row"><b class="ell" style="flex:1">${esc(r.title)}</b><button type="button" class="btn sm pri" data-a="subj-use" data-i="${n}">Use this</button></div>
+      <div class="small faint ell">${esc(r.url)}${r.pdf ? ' · PDF' : ''}</div><div class="small muted">${esc(r.description || r.snippet || '')}</div>${lookFacts(r.facts)}</div>`).join('')}</div>` : '<div class="small muted">Nothing found for that code. Add the university, or the subject name, and try again.</div>';
+  return '';
+}
+const FACT_LABEL = { credits: 'Credits', professor: 'Professor', semester: 'Semester', language: 'Language', exam: 'Exam', prerequisites: 'Prerequisites', books: 'Books' };
+const lookFacts = f => f && Object.keys(f).length ? `<div class="look-facts">${Object.entries(f).map(([k, v]) => `<span><b>${FACT_LABEL[k] || k}</b> ${esc(v)}</span>`).join('')}</div>` : '';
+// What the AI is told about the course (with the request).
+function subjAbout(s) {
+  const i = s.info || {}, f = i.facts || {};
+  return [s.code && `Code: ${s.code}`, s.uni && `University: ${s.uni}`, (s.prof || f.professor) && `Professor: ${s.prof || f.professor}`, (s.credits || f.credits) && `Credits: ${s.credits || f.credits}`,
+    s.notes && `Notes: ${s.notes}`, i.url && `Official course page: ${i.title || ''} ${i.url}`, ...Object.entries(f).filter(([k]) => !['professor', 'credits'].includes(k)).map(([k, v]) => `${FACT_LABEL[k] || k}: ${v}`),
+    i.excerpt && `From the course page:\n${i.excerpt}`].filter(Boolean).join('\n');
+}
+function subjInfoLine(s) {
+  const i = s.info, bits = [s.uni, s.prof || i?.facts?.professor, (s.credits || i?.facts?.credits) && (s.credits || i.facts.credits) + ' credits'].filter(Boolean);
+  if (!i && !bits.length) return s.code ? `<div class="subj-info small muted">${esc(s.code)} · <a href="#" data-a="subj-edit" data-id="${s.id}">look up the course online</a></div>` : '';
+  return `<div class="subj-info small">${s.code ? `<b>${esc(s.code)}</b> · ` : ''}${esc(bits.join(' · '))}${i ? `${bits.length ? ' · ' : ''}<a href="#" data-a="ext" data-u="${esc(i.url)}">course page ↗</a>` : ''} · <a href="#" data-a="subj-edit" data-id="${s.id}">edit</a></div>`;
+}
 function subjectModal(s) {
   const x = s || { name: '', code: '', exam: '', start: '', color: SUBJ_COLORS[subjects().length % SUBJ_COLORS.length] };
-  modal(`<h2>${s ? 'Edit subject' : 'New subject'}</h2><form data-form="subj-save" data-id="${s ? s.id : ''}" class="grid">
+  SUBJ_INFO = (s && s.info) || null; SUBJ_LOOK = null;
+  modal(`<h2>${s ? 'Edit subject' : 'New subject'}</h2><form data-form="subj-save" data-id="${s ? s.id : ''}" class="grid subj-form">
     <label class="f">Name<input type="text" name="name" value="${esc(x.name)}" required placeholder="e.g. Data Structures and Algorithms"></label>
     <div class="grid g2"><label class="f">Code (optional)<input type="text" name="code" value="${esc(x.code)}" placeholder="e.g. CS-201"></label>
-      <label class="f">Exam date (optional)<input type="date" name="exam" value="${esc(x.exam)}" ${!x.exam || x.exam >= today() ? `min="${today()}"` : ''}></label></div>
-    <label class="f">Start studying from (optional)<input type="date" name="start" value="${esc(x.start)}"></label>
+      <label class="f">University (optional)<input type="text" name="uni" value="${esc(x.uni || '')}" placeholder="e.g. University of Bologna"></label></div>
+    <div class="row"><button type="button" class="btn sm" data-a="subj-lookup">🔎 Look up the code online</button><span class="small muted">Finds the official course page: credits, professor, programme, exam. The AI gets it too.</span></div>
+    <div id="subj-look">${subjInfoHtml()}</div>
+    <div class="grid g2"><label class="f">Exam date (optional)<input type="date" name="exam" value="${esc(x.exam)}" ${!x.exam || x.exam >= today() ? `min="${today()}"` : ''}></label>
+      <label class="f">Start studying from (optional)<input type="date" name="start" value="${esc(x.start)}"></label></div>
+    <div class="grid g2"><label class="f">Professor (optional)<input type="text" name="prof" value="${esc(x.prof || '')}"></label>
+      <label class="f">Credits (optional)<input type="text" name="credits" value="${esc(x.credits || '')}" placeholder="e.g. 6 ECTS"></label></div>
+    <label class="f">Notes about the course (optional)<textarea name="notes" rows="2" placeholder="e.g. written exam + oral, chapters 1–7 only">${esc(x.notes || '')}</textarea></label>
     <div class="f">Colour<div class="swatches">${SUBJ_COLORS.map(c => `<label><input type="radio" name="color" value="${c}" ${x.color === c ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div></div>
     <div class="row"><button class="btn pri">${s ? 'Save' : 'Add subject'}</button><button type="button" class="btn ghost" data-a="modal-close">Cancel</button><span class="sp"></span>${s ? `<button type="button" class="btn ghost danger" data-a="subj-del" data-id="${s.id}">Remove…</button>` : ''}</div></form>`);
 }

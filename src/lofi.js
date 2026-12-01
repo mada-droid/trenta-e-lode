@@ -14,7 +14,7 @@ window.Lofi = (() => {
   ];
   const KEYS = [0, 2, 3, 5, 8, 10]; // C D Eb F Ab Bb
   const NAMES = ['Tea and integrals', 'Snow on the window', 'Desk lamp on', 'Convergent series', 'Study night', 'Cat on the books', 'Round window', 'A notable limit', 'Slow rain', 'Last Pomodoro', 'Taylor by moonlight', 'Squared notebook'];
-  let ctx, out, keysBus, drumBus, melBus, vinyl, timer = null, playing = false, vol = 0.6;
+  let an = null, ctx, out, keysBus, drumBus, melBus, vinyl, timer = null, playing = false, vol = 0.6;
   let bpm = 76, step = 0, nextT = 0, bar = 0, prog = PROGS[0], key = 0, name = NAMES[0], drumsOff = false, onChange = null;
   const midi = n => 440 * Math.pow(2, (n - 69) / 12);
   const rand = a => a[Math.floor(Math.random() * a.length)];
@@ -25,6 +25,7 @@ window.Lofi = (() => {
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 3;
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3800; lp.Q.value = 0.3;
     out.connect(lp).connect(comp).connect(ctx.destination);
+    an = ctx.createAnalyser(); an.fftSize = 256; an.smoothingTimeConstant = 0.8; comp.connect(an); // for the player's visualiser
     keysBus = ctx.createGain(); keysBus.gain.value = 0.9;
     const kLp = ctx.createBiquadFilter(); kLp.type = 'lowpass'; kLp.frequency.value = 1900;
     const trem = ctx.createGain(); trem.gain.value = 1;
@@ -125,6 +126,7 @@ window.Lofi = (() => {
       setTimeout(() => { if (!playing) ctx.suspend(); }, 900);
     },
     next() { newSection(); bar = 0; },
+    analyser() { if (!ctx) init(); return an; },
     volume(v) { vol = v; if (out && playing) out.gain.setTargetAtTime(v, ctx.currentTime, 0.1); },
   };
 })();
