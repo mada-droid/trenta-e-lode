@@ -104,8 +104,15 @@ function logLine(...a) {
 process.on('uncaughtException', e => logLine('main uncaughtException', e.stack || String(e)));
 app.on('child-process-gone', (_e, d) => logLine('child process gone', d));
 
+// After an update installed when the window was closed, the app starts again hidden in the tray, like before.
+function startHidden() {
+  const f = path.join(app.getPath('userData'), 'start-hidden.json');
+  try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); return Date.now() - j.at < 10 * 60e3; } catch { return false; }
+}
 function createWindow() {
+  const hidden = !process.env.TL_SHOT && startHidden();
   win = new BrowserWindow({
+    show: !hidden,
     ...sizeFor(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())), minWidth: 380, minHeight: 300,
     ...(FRAMELESS ? { frame: false } : {}), backgroundColor: '#171614',
     title: 'Trenta e Lode', icon: ICON, autoHideMenuBar: true,
@@ -126,7 +133,15 @@ function createWindow() {
   // × hides the window: the timer, the reminders and the music keep going, and the tray icon brings it back.
   win.on('close', e => {
     if (quitting || process.env.TL_SHOT || prefs.closeToTray === false || process.platform === 'darwin') return;
-    e.preventDefault(); win.hide(); trayTip();
+    e.preventDefault(); win.hide();
+    // An update is ready and no timer is running: install it now (the app comes back in the tray afterwards).
+    if (!(status.pomo && status.pomo.running)) {
+      if (UPD.status().state === 'ready' && prefs.autoUpdate !== false) {
+        try { fs.writeFileSync(path.join(app.getPath('userData'), 'start-hidden.json'), JSON.stringify({ at: Date.now() })); } catch { /* ignore */ }
+        if (UPD.installOnClose()) { quitting = true; return; }
+      }
+    }
+    trayTip();
   });
   win.on('closed', () => { win = null; [notch, pop].forEach(w => w && !w.isDestroyed() && w.destroy()); dock.destroy(); });
   // Links clicked inside the app open in the system browser.
@@ -147,6 +162,7 @@ app.whenReady().then(() => {
   createWindow();
   makeTray();
   if (!process.env.TL_SHOT) UPD.start();
+  if (win && !win.isVisible() && !process.env.TL_SHOT && Notification.isSupported()) new Notification({ title: `Trenta e Lode updated to ${PKG.version}`, body: 'It is still running in the hidden icons next to the clock.', icon: ICON }).show();
   screen.on('display-added', refit);
   screen.on('display-removed', refit);
   if (!process.env.TL_SHOT) { setInterval(scheduleReminders, 15000); setTimeout(scheduleReminders, 8000); }
@@ -482,6 +498,8 @@ ipcMain.handle('subject:remove', async (_e, folder) => {
 ipcMain.handle('subject:merge', (_e, folder, add) => {
   const f = path.join(SUBJECTS_DIR(), safe(folder), 'subject.json');
   const cur = readJson(f) || {};
+  // A subject.json that cannot be read (edited by hand or by an AI) is kept aside, never overwritten.
+  if (fs.existsSync(f) && !readJson(f)) try { fs.copyFileSync(f, f.replace(/\.json$/, `.unreadable-${Date.now()}.json`)); } catch { /* ignore */ }
   const byId = (a = [], b = [], key = 'id') => { const m = new Map(a.map(x => [x[key], x])); for (const x of b) if (x && x[key] != null) m.set(x[key], { ...(m.get(x[key]) || {}), ...x }); return [...m.values()]; };
   const out = { ...cur };
   out.topics = byId(cur.topics, add.topics);
@@ -499,8 +517,13 @@ ipcMain.handle('subject:merge', (_e, folder, add) => {
     out.plan[d] = { note: old.note || v.note, tasks: [...old.tasks, ...(v.tasks || []).filter(t => Array.isArray(t) && !titles.has(t[3]))] };
   }
   out.processed = [...new Set([...(cur.processed || []), ...(add.processed || [])])];
+  // Follow-up questions on the videos: [videoId, question, answer, [wrong options]], without duplicates.
+  const fseen = new Set((cur.followups || []).map(x => x[0] + '|' + x[1]));
+  out.followups = [...(cur.followups || []), ...(add.followups || []).filter(x => Array.isArray(x) && x.length >= 3 && !fseen.has(x[0] + '|' + x[1]))];
+  // The AI's answer to the student's note: the latest one, plus the history.
+  if (add.noteReply) { out.noteReply = String(add.noteReply); out.noteReplies = [...(cur.noteReplies || []), { at: new Date().toISOString(), reply: out.noteReply }].slice(-50); }
   writeJson(f, out);
-  return { topics: (add.topics || []).length, videos: (add.videos || []).length, cards: (add.cards || []).length, days: Object.keys(add.plan || {}).length };
+  return { topics: (add.topics || []).length, videos: (add.videos || []).length, cards: (add.cards || []).length, days: Object.keys(add.plan || {}).length, sims: (add.sims || []).length, followups: (add.followups || []).length };
 });
 ipcMain.handle('files:pick', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Choose files to add', properties: ['openFile', 'multiSelections'],
@@ -576,7 +599,7 @@ function courseFacts(text) {
   const ex = (at >= 0 ? lines.slice(at, at + 40) : lines.slice(0, 40)).join('\n');
   return { facts: f, excerpt: ex.slice(0, 1800) };
 }
-async function getText(url, ms = 9000) {
+async function pageText(url, ms = 9000) { // for the code lookup (not getText above: that one returns the text)
   const r = await net.fetch(url, { headers: { 'User-Agent': CHROME_UA, 'Accept-Language': 'en,it;q=0.8' }, signal: AbortSignal.timeout(ms) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const type = r.headers.get('content-type') || '';
@@ -615,7 +638,7 @@ ipcMain.handle('subject:lookup', async (_e, q = {}) => {
   // Read the first pages (web pages only) for the facts.
   await Promise.all(results.slice(0, 4).map(async res => {
     try {
-      const g = await getText(res.url);
+      const g = await pageText(res.url);
       if (g.html) { const txt = htmlText(g.html); Object.assign(res, courseFacts(txt)); const d = g.html.match(/<meta[^>]+name="description"[^>]+content="([^"]*)"/i); if (d) res.description = htmlText(d[1]).slice(0, 300); }
       else if (/pdf/i.test(g.skip || '')) res.pdf = true;
     } catch { /* unreachable page: keep the search result */ }
@@ -793,6 +816,9 @@ ipcMain.handle('ai:request', async (_e, r) => {
       `3. Build a day-by-day plan from ${isoDay(new Date(Date.now() + 864e5))}${r.exam ? ' until the day before the exam ' + r.exam : ''}: about ${r.dailyGoal} Pomodoros per day across all my subjects (see the busy days), lighter on Sundays, with review and practice days.`,
       '4. Add flashcards for definitions, theorems and formulas (LaTeX between $…$).',
       '5. Put every processed file path (the paths on the right above) in "processed".',
+      '6. Write 1–2 mock exams in "sims" using "qs": mostly multiple-choice questions (4 options, "answer" = index of the right one) and short answers (a number or a few words, "answer" = the accepted answers), plus 1–3 written exercises ("type": "open") with a full "solution". Give each question its "points", its "topic" id and a one-line "why" that explains the right answer. The app checks the answers itself, so the answers must be exactly right.',
+      '7. For each video write 2–3 follow-up questions in "followups": [videoId, question, right answer, [3 plausible wrong answers]].',
+      r.note ? '8. IMPORTANT: answer my notes above (my questions or requests) in "noteReply": a clear, direct answer written to me, in the language of my note. Also apply them to the plan where they ask for it.' : '',
       'Answer with ONE JSON object only, in a ```json code block written directly in your reply (not in an artifact, a canvas or a file to download), following exactly this format. The app reads your answer automatically.', '', schema,
     ].join('\n');
     fs.writeFileSync(path.join(folder, INSTR), prompt, 'utf8');
@@ -841,7 +867,7 @@ function notchTrack() {
     notchHover(p.x >= x0 && p.x <= x0 + w && p.y >= b.y - 2 && p.y <= b.y + h);
   }, 50);
 }
-function restoreMain() { if (!win) return; win.show(); if (win.isMinimized()) win.restore(); win.focus(); hideNotch(); }
+function restoreMain() { if (!win) return; const was = win.isVisible() && !win.isMinimized(); win.show(); if (win.isMinimized()) win.restore(); win.focus(); hideNotch(); if (!was) UPD.onShow(); }
 ipcMain.on('notch:mouse', (_e, ignore) => notchHover(!ignore));
 const overlayCmd = c => { if (c === 'open') return restoreMain(); if (win) win.webContents.send('cmd', c); };
 ipcMain.on('notch:cmd', (_e, c) => overlayCmd(c));
@@ -897,7 +923,7 @@ ipcMain.on('pop:close', () => { if (pop && !pop.isDestroyed()) pop.hide(); });
 ipcMain.on('pop:snooze', (_e, m) => setTimeout(() => showPopup(m), 5 * 60000));
 
 // ─── Updates (updater.js) ────────────────────────────────────────────────
-const UPD = require('./updater.js')({ getPrefs: () => prefs, showPopup: m => showPopup(m), send: (ch, d) => { if (win && !win.isDestroyed()) win.webContents.send(ch, d); }, repo: REPO });
+const UPD = require('./updater.js')({ getPrefs: () => prefs, showPopup: m => showPopup(m), send: (ch, d) => { if (win && !win.isDestroyed()) win.webContents.send(ch, d); }, repo: REPO, log: logLine });
 ipcMain.on('pop:act', (_e, a) => UPD.act(a));
 ipcMain.handle('update:check', () => UPD.check(true));
 ipcMain.handle('update:status', () => UPD.status());

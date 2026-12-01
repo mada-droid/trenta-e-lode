@@ -89,7 +89,8 @@ async function importAi(sel, raw, quiet) {
   if (quiet && !looksLikeAnswer(data)) return false; // automatic mode: some other code block, keep waiting
   if (!data || typeof data !== 'object' || Array.isArray(data)) { toast('That does not look like the JSON the AI was asked for. Copy its whole answer, or the ```json block.'); return false; }
   const clean = {};
-  for (const k of ['topics', 'videos', 'cards', 'exams', 'phases', 'sims', 'processed']) if (Array.isArray(data[k])) clean[k] = data[k];
+  for (const k of ['topics', 'videos', 'cards', 'exams', 'phases', 'sims', 'processed', 'followups']) if (Array.isArray(data[k])) clean[k] = data[k];
+  if (data.noteReply) clean.noteReply = String(data.noteReply).slice(0, 20000);
   if (data.resources && typeof data.resources === 'object') clean.resources = data.resources;
   if (data.plan && typeof data.plan === 'object') {
     clean.plan = {};
@@ -107,7 +108,11 @@ async function importAi(sel, raw, quiet) {
     }).filter(v => v.yt.length && v.id);
   }
   const r = await window.api.subjectMerge(sel.folder, clean);
+  // The request this answer belongs to keeps the reply to the note and what was added (see "AI notes").
+  const req = aiReqFor(sel);
+  if (req) { req.done = Date.now(); if (clean.noteReply) req.reply = clean.noteReply; req.added = { ...r, videos: clean.videos ? clean.videos.length : 0 }; save(); }
   await loadSubjects(); generatePlan(sel.id); bindSubject(CUR); render();
+  if (clean.noteReply && req && req.note) setTimeout(() => toast('💬 The AI answered your note: see AI notes'), 4500);
   toast(`Imported: ${plural(r.topics, 'topic')}, ${plural(kept, 'video')}${dropped ? ` (${dropped} not found on YouTube, skipped)` : ''}, ${plural(r.cards, 'flashcard')}, ${plural(r.days, 'day')} of plan`);
   return true;
 }
@@ -140,7 +145,7 @@ async function askAi(sel, ai, note, via) {
   const files = aiNewFiles(sel);
   const r = await window.api.aiRequest({ ai, via, subject: sel.name, folder: sel.folder, files, note, exam: sel.exam, dailyGoal: S.settings.dailyGoal, focus: S.settings.focus, lang: S.settings.videoLang, busy: busyDays(sel.id), about: subjAbout(sel) });
   for (const x of files) S.files[sel.id + '|' + x] = { req: r.name, at: Date.now() };
-  S.requests.push({ id: uid(), subj: sel.id, ai, via: r.via, at: Date.now(), name: r.name, files });
+  S.requests.push({ id: uid(), subj: sel.id, ai, via: r.via, at: Date.now(), name: r.name, files, note: note || '', v: 2 });
   save();
   if (ai === 'claude-code') { render(); return toast('Claude Code is opening in your data folder. Press Reload when it has finished.'); }
   if (r.via === 'auto') {
@@ -357,7 +362,7 @@ document.addEventListener('click', async e => {
     case 'open-topic': go('topics', { topic: d.id }); break;
     case 'mastery': S.mastery[d.id] = (S.mastery[d.id] === +d.v ? +d.v - 1 : +d.v); save(); render(); break;
     case 'know': S.know[d.k] = el.checked; save(); el.closest('.know').classList.toggle('on', el.checked); break;
-    case 'vid-watched': { const v = (S.videos[d.id] ||= {}); v.watched = !v.watched; save(); render(); break; }
+    case 'vid-watched': { const v = (S.videos[d.id] ||= {}); v.watched = !v.watched; save(); render(); const n = FOLLOW.filter(f => f.vid === d.id && !S.follow[f.key]?.ok).length; if (v.watched && n) toast(`❓ ${plural(n, 'follow-up question')} on this video: Mistakes log → Needs repetition`); break; }
     case 'vid-note-del': S.videos[d.id].notes = S.videos[d.id].notes.filter(n => String(n.at) !== d.at); save(); render(); break;
     case 'yt-pick': sub.yi = +d.i; render(); break;
     case 'yt-ext': window.api.openUrl('https://www.youtube.com/watch?v=' + d.y); break;
@@ -365,9 +370,20 @@ document.addEventListener('click', async e => {
     case 'seek': ytCmd('seekTo', [+d.t, true]); ytCmd('playVideo'); break;
     case 'flip': sub.show = true; render(); break;
     case 'grade': grade(+d.i, +d.q); sub.show = false; render(); break;
-    case 'sim-start': { const s = SIMS.find(x => x.id === d.id); sub = { run: { id: s.id, start: Date.now(), end: Date.now() + s.minutes * 60000 } }; render(); break; }
-    case 'sim-end': sub.run.phase = 'grade'; sub.run.used = (Date.now() - sub.run.start) / 60000; render(); break;
+    case 'sim-start': if (view !== 'mocks') { view = 'mocks'; } simStart(d.id); break;
+    case 'sim-end': {
+      const r = sub.run, left = r.sim.qs.length - Object.values(r.ans).filter(x => x !== '' && x != null).length;
+      if (left && Date.now() < r.end && !d.sure) { modal(`<h2>Hand in now?</h2><p>${plural(left, 'question is', 'questions are')} still unanswered: they will count as wrong.</p><div class="row"><button class="btn pri" data-a="sim-end" data-sure="1">Hand in</button><button class="btn ghost" data-a="modal-close">Keep answering</button></div>`); break; }
+      closeModal(); simEvaluate(); break;
+    }
+    case 'sim-right': simFix(+d.i); break;
     case 'sim-cancel': sub = {}; render(); break;
+    case 'rep-card': grade(+d.i, +d.q); toast(+d.q ? '✓ Moved out of “Needs repetition”' : '↺ It stays here, and comes back in Flashcards today'); render(); break;
+    case 'rep-follow': S.follow[d.k] = { ok: d.ok === '1', at: Date.now(), tries: ((S.follow[d.k] || {}).tries || 0) + 1 }; save(); render(); break;
+    case 'rep-fopt': { const ok = d.ok === '1'; S.follow[d.k] = { ok, at: Date.now(), tries: ((S.follow[d.k] || {}).tries || 0) + 1 }; save(); toast(ok ? '✓ Right!' : '✗ Not quite: it stays here for next time'); el.classList.add(ok ? 'right' : 'wrong'); setTimeout(render, ok ? 600 : 1400); break; }
+    case 'follow-go': e.preventDefault(); go('mistakes', { f: 'rep' }); break;
+    case 'ainotes-all': sub.all = d.v === '1'; render(); break;
+    case 'ainote-again': { const r = S.requests.find(x => x.id === d.id); if (!r) break; const sel = subjDef(r.subj); if (r.ai === 'claude-code') askAi(sel, r.ai, r.note, 'cli'); else askAi(sel, r.ai, r.note, 'auto'); break; }
     case 'err-new': errModal(d.topic); break;
     case 'err-filter': sub.f = d.f; render(); break;
     case 'err-toggle': { const x = S.errors.find(y => y.id === d.id); x.resolved = !x.resolved; save(); render(); break; }
@@ -383,6 +399,7 @@ document.addEventListener('click', async e => {
       modal(`<h2>Remove “${esc(s.name)}”?</h2><p>Its folder (with the files you uploaded) is moved to the Recycle Bin, so you can still restore it from there. Its plan, flashcard progress and mistakes are removed from the app.</p>
         <div class="row"><button class="btn danger-fill" data-a="subj-del-yes" data-id="${s.id}">Remove the subject</button><button class="btn ghost" data-a="modal-close">Cancel</button></div>`); break; }
     case 'subj-del-yes': {
+      sub_menu = false;
       const s = subjects().find(x => x.id === d.id); if (!s) break;
       const ok = await window.api.subjectRemove(s.folder);
       S.subjects = S.subjects.filter(x => x.id !== s.id); delete S.sub[s.id];
@@ -519,10 +536,14 @@ document.addEventListener('submit', async e => {
   if (kind === 'vid-note') { const v = (S.videos[f.dataset.id] ||= {}); (v.notes ||= []).push({ t: Math.floor(ytTime), y: f.dataset.y, at: Date.now(), text: fd.text }); v.notes.sort((a, b) => a.t - b.t); save(); render(); }
   if (kind === 'err-add') { S.errors.push({ id: uid(), date: today(), resolved: false, subj: CUR, ...fd }); save(); closeModal(); toast('Mistake logged: now it is a rule'); render(); }
   if (kind === 'sim-grade') {
-    const s = SIMS.find(x => x.id === sub.run.id);
-    const scores = s.parts.map((p, i) => Math.min(p[1], Math.max(0, +fd['s' + i] || 0)));
-    S.sims.push({ sim: s.id, date: today(), scores, total: scores.reduce((a, b) => a + b, 0), max: s.parts.reduce((a, p) => a + p[1], 0), minutes: Math.round(sub.run.used) });
-    save(); sub = {}; toast('Result saved'); render();
+    const r = sub.run;
+    r.sim.qs.forEach((q, i) => { if (r.score[i] === null) r.score[i] = Math.min(q.points, Math.max(0, +fd['s' + i] || 0)); });
+    simSave();
+  }
+  if (kind === 'ainote-ask') {
+    const note = (fd.note || '').trim(); if (!note) return toast('Write your question for the AI first');
+    const sel = subjDef(CUR), ai = fd.ai || 'chatgpt'; sub.ai = ai;
+    askAi(sel, ai, note, ai === 'claude-code' ? 'cli' : 'auto');
   }
   if (kind === 'upload') {
     const sel = subjDef(sub.ms || CUR), arg = fd.arg.trim();

@@ -27,7 +27,10 @@ Without any AI, the app already builds a basic plan from the files (one study ta
    - Add `exams` if the student gave dates.
    - Add every processed file to `processed`.
 5. Add flashcards (`cards`) for definitions, theorems and formulas. Use LaTeX between `$…$`.
-6. Reply with a short summary. The student presses **Reload** in the Materials page.
+6. Write 1–2 mock exams (`sims`) with questions the student answers in the app (`qs`): mostly multiple choice (`options` + `answer` = index of the right option) and short answers (`answer` = the accepted answers), plus a few written exercises (`"type": "open"`) with a full `solution`. Every question has `points`, a `topic` id and a short `why`. The app checks the answers itself, so they must be exactly right.
+7. For each video add 2–3 follow-up questions (`followups`): `[videoId, question, right answer, [3 plausible wrong answers]]`. They appear after the student marks the video as watched.
+8. If the request has **notes from the student**, answer them in `noteReply` (a direct answer written to the student, in the language of the note) and apply them to the plan where they ask for it.
+9. Reply with a short summary. The student presses **Reload** in the Materials page.
 
 ## The subject.json format
 
@@ -42,7 +45,13 @@ Without any AI, the app already builds a basic plan from the files (one study ta
   "plan": { "2027-03-02": { "note": "Kick-off", "tasks": [["theory", "trees", 2, "Lecture 3: binary trees", ["r_trees:1-12"], "v_trees"]] } },
   "videos": [{ "id": "v_trees", "topic": "trees", "t": "Binary trees", "yt": [["<11-char videoId>", "Video title", "Channel", "18:20"]] }],
   "cards": [["trees", "Height of a complete binary tree with $n$ nodes?", "$\\lfloor \\log_2 n \\rfloor$"]],
-  "sims": [{ "id": "m1", "t": "Mock exam 1", "minutes": 120, "parts": [["Exercise 1", 8, "Statement…", "Solution…"]] }]
+  "sims": [{ "id": "m1", "t": "Mock exam 1", "minutes": 60, "qs": [
+    { "q": "Worst-case height of a binary search tree with $n$ nodes?", "options": ["$\\log_2 n$", "$n-1$", "$\\sqrt n$", "$n^2$"], "answer": 1, "points": 2, "topic": "trees", "why": "Inserting sorted keys builds a chain." },
+    { "q": "How many edges does a tree with 10 nodes have?", "type": "short", "answer": ["9"], "points": 2, "topic": "trees", "why": "A tree with $n$ nodes has $n-1$ edges." },
+    { "q": "Prove that a complete binary tree of height $h$ has at most $2^{h+1}-1$ nodes.", "type": "open", "solution": "By induction on $h$: …", "points": 6, "topic": "trees" }
+  ] }],
+  "followups": [["v_trees", "In the video, which traversal visits the root first?", "Pre-order", ["In-order", "Post-order", "Level-order"]]],
+  "noteReply": "Your answer to the student's notes, if the request has any."
 }
 ```
 
