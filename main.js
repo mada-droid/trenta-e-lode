@@ -647,7 +647,7 @@ function overlayMenu(w) {
     { type: 'separator' }, { label: 'Quit', click: () => app.quit() }]).popup({ window: w });
 }
 ipcMain.on('notch:menu', () => overlayMenu(notch));
-const dock = createDock({ preload: OV_PRELOAD, html: path.join(__dirname, 'src', 'bubble.html'), lang: 'en', onCmd: overlayCmd, onMenu: overlayMenu });
+const dock = createDock({ preload: OV_PRELOAD, html: path.join(__dirname, 'src', 'bubble.html'), lang: 'en', onCmd: overlayCmd, onMenu: overlayMenu, theme: () => prefs.theme });
 
 // ─── Popups ──────────────────────────────────────────────────────────────
 let popState = { q: {}, fired: {}, history: [], lastAdhkar: 0, lastHoliday: '', n: 0 };

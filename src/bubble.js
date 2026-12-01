@@ -1,5 +1,5 @@
 'use strict';
-// The bubble: a glossy orb at the right edge (see dock.js). Orb: timer ring + time. Hover: a glass panel with
+// The bubble: a glass squircle at the right edge (see dock.js). Orb: timer ring + time. Hover: a glass panel with
 // the task, the timer, controls and the next prayer. Drag to move it up or down, click to reopen the app.
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const IT = new URLSearchParams(location.search).get('lang') === 'it';
@@ -12,10 +12,10 @@ let S = null, restT = null;
 const prName = pr => pr && (pr.it || pr.name);
 function render() {
   if (!S || !S.pomo) return;
-  const p = S.pomo, pr = S.prayer, C = 2 * Math.PI * 23;
+  const p = S.pomo, pr = S.prayer, C = 2 * Math.PI * 44;
   document.getElementById('arc').setAttribute('stroke-dasharray', `${C * (p.running ? p.frac : 1)} ${C}`);
   document.getElementById('arc').style.opacity = p.running ? 1 : 0.45;
-  document.getElementById('core').innerHTML = `<b>${esc(p.txt)}</b>${p.running ? '' : '<i></i>'}`;
+  document.getElementById('core').innerHTML = `<b>${esc(p.txt)}</b><small>${esc(p.running ? p.label : T.paused)}</small>`;
   orb.classList.toggle('running', !!p.running);
   panel.innerHTML = `
     <div class="row"><span class="chip"><span class="dot" style="background:${esc(S.subj && S.subj.color)}"></span>${esc(S.subj && S.subj.short)}</span><span class="task">${esc(p.task || T.none)}</span></div>
@@ -29,8 +29,9 @@ ov.on('status', s => { S = s; render(); });
 ov.on('dock:tint', t => {
   const r = document.documentElement.style;
   for (const k of ['tint', 'deep', 'light', 'glow']) r.setProperty('--' + k, t[k]);
-  document.body.classList.toggle('lightglass', !t.dark);
+  document.body.classList.toggle('brightbg', !t.dark);
 });
+ov.on('dock:theme', t => document.body.classList.toggle('light', t === 'light'));
 ov.on('dock:open', o => { document.body.classList.toggle('open', !!o); if (o) rest(); });
 ov.on('pulse', () => { orb.classList.remove('pulse'); void orb.offsetWidth; orb.classList.add('pulse'); rest(); });
 let down = null;
