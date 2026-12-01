@@ -104,8 +104,15 @@ function logLine(...a) {
 process.on('uncaughtException', e => logLine('main uncaughtException', e.stack || String(e)));
 app.on('child-process-gone', (_e, d) => logLine('child process gone', d));
 
+// After an update installed when the window was closed, the app starts again hidden in the tray, like before.
+function startHidden() {
+  const f = path.join(app.getPath('userData'), 'start-hidden.json');
+  try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); return Date.now() - j.at < 10 * 60e3; } catch { return false; }
+}
 function createWindow() {
+  const hidden = !process.env.TL_SHOT && startHidden();
   win = new BrowserWindow({
+    show: !hidden,
     ...sizeFor(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())), minWidth: 380, minHeight: 300,
     ...(FRAMELESS ? { frame: false } : {}), backgroundColor: '#171614',
     title: 'Trenta e Lode', icon: ICON, autoHideMenuBar: true,
@@ -126,7 +133,15 @@ function createWindow() {
   // × hides the window: the timer, the reminders and the music keep going, and the tray icon brings it back.
   win.on('close', e => {
     if (quitting || process.env.TL_SHOT || prefs.closeToTray === false || process.platform === 'darwin') return;
-    e.preventDefault(); win.hide(); trayTip();
+    e.preventDefault(); win.hide();
+    // An update is ready and no timer is running: install it now (the app comes back in the tray afterwards).
+    if (!(status.pomo && status.pomo.running)) {
+      if (UPD.status().state === 'ready' && prefs.autoUpdate !== false) {
+        try { fs.writeFileSync(path.join(app.getPath('userData'), 'start-hidden.json'), JSON.stringify({ at: Date.now() })); } catch { /* ignore */ }
+        if (UPD.installOnClose()) { quitting = true; return; }
+      }
+    }
+    trayTip();
   });
   win.on('closed', () => { win = null; [notch, pop].forEach(w => w && !w.isDestroyed() && w.destroy()); dock.destroy(); });
   // Links clicked inside the app open in the system browser.
@@ -147,6 +162,7 @@ app.whenReady().then(() => {
   createWindow();
   makeTray();
   if (!process.env.TL_SHOT) UPD.start();
+  if (win && !win.isVisible() && !process.env.TL_SHOT && Notification.isSupported()) new Notification({ title: `Trenta e Lode updated to ${PKG.version}`, body: 'It is still running in the hidden icons next to the clock.', icon: ICON }).show();
   screen.on('display-added', refit);
   screen.on('display-removed', refit);
   if (!process.env.TL_SHOT) { setInterval(scheduleReminders, 15000); setTimeout(scheduleReminders, 8000); }
@@ -851,7 +867,7 @@ function notchTrack() {
     notchHover(p.x >= x0 && p.x <= x0 + w && p.y >= b.y - 2 && p.y <= b.y + h);
   }, 50);
 }
-function restoreMain() { if (!win) return; win.show(); if (win.isMinimized()) win.restore(); win.focus(); hideNotch(); }
+function restoreMain() { if (!win) return; const was = win.isVisible() && !win.isMinimized(); win.show(); if (win.isMinimized()) win.restore(); win.focus(); hideNotch(); if (!was) UPD.onShow(); }
 ipcMain.on('notch:mouse', (_e, ignore) => notchHover(!ignore));
 const overlayCmd = c => { if (c === 'open') return restoreMain(); if (win) win.webContents.send('cmd', c); };
 ipcMain.on('notch:cmd', (_e, c) => overlayCmd(c));
@@ -907,7 +923,7 @@ ipcMain.on('pop:close', () => { if (pop && !pop.isDestroyed()) pop.hide(); });
 ipcMain.on('pop:snooze', (_e, m) => setTimeout(() => showPopup(m), 5 * 60000));
 
 // ─── Updates (updater.js) ────────────────────────────────────────────────
-const UPD = require('./updater.js')({ getPrefs: () => prefs, showPopup: m => showPopup(m), send: (ch, d) => { if (win && !win.isDestroyed()) win.webContents.send(ch, d); }, repo: REPO });
+const UPD = require('./updater.js')({ getPrefs: () => prefs, showPopup: m => showPopup(m), send: (ch, d) => { if (win && !win.isDestroyed()) win.webContents.send(ch, d); }, repo: REPO, log: logLine });
 ipcMain.on('pop:act', (_e, a) => UPD.act(a));
 ipcMain.handle('update:check', () => UPD.check(true));
 ipcMain.handle('update:status', () => UPD.status());
