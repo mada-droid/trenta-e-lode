@@ -15,7 +15,8 @@
     "start": "electron .",
     "dist": "electron-builder --win nsis portable",
     "dist:mac": "electron-builder --mac dmg",
-    "dist:linux": "electron-builder --linux AppImage"
+    "dist:linux": "electron-builder --linux AppImage",
+    "dist:store": "electron-builder --win appx"
   },
   "dependencies": {
     "adhan": "^4.4.3",
@@ -78,6 +79,21 @@
         "owner": "mada-droid",
         "repo": "trenta-e-lode"
       }
-    ]
+    ],
+    "appx": {
+      "applicationId": "TrentaeLode",
+      "displayName": "Trenta e Lode",
+      "identityName": "FILL-IN.FROM-PARTNER-CENTER",
+      "publisher": "CN=FILL-IN-FROM-PARTNER-CENTER",
+      "publisherDisplayName": "FILL-IN-FROM-PARTNER-CENTER",
+      "languages": [
+        "en-US"
+      ],
+      "backgroundColor": "transparent",
+      "showNameOnTiles": false,
+      "artifactName": "Trenta-e-Lode-${version}-store.${ext}",
+      "minVersion": "10.0.17763.0",
+      "maxVersionTested": "10.0.26100.0"
+    }
   }
 }

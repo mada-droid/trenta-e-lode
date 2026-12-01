@@ -773,9 +773,10 @@ V.settings = () => {
       <label class="row"><input type="checkbox" name="closeToTray" ${s.closeToTray !== false ? 'checked' : ''}> Keep running in the hidden icons when I close the window <span class="small muted">— the timer, music and reminders keep going; quit from the tray icon</span></label>
       <label class="row"><input type="checkbox" name="sayingReminders" ${s.sayingReminders ? 'checked' : ''}> Show morning and evening saying reminders</label>
       <h2 style="margin:8px 0 0">Updates</h2>
+      ${APPINFO.store ? `<div class="small muted">Version ${esc(APPINFO.version || '')} · installed from the Microsoft Store, which keeps it up to date by itself.</div>` : `
       <label class="row"><input type="checkbox" name="autoUpdate" ${s.autoUpdate !== false ? 'checked' : ''}> Install updates automatically <span class="small muted">— downloaded in the background, installed when you close the app</span></label>
       <label class="row"><input type="checkbox" name="updateNotify" ${s.updateNotify !== false ? 'checked' : ''}> Tell me when a new version is available <span class="small muted">— a popup to update now or later</span></label>
-      <div class="row small" id="upd-box">${updBox()}</div>
+      <div class="row small" id="upd-box">${updBox()}</div>`}
       <div class="row small"><span class="muted" id="set-saved">Changes are saved automatically</span></div></form>
     <div class="card grid"><h2 style="margin:0">Islamic features</h2>
       <label class="row"><input type="checkbox" data-a="islamic" ${islamicOn() ? 'checked' : ''}> Prayer times, Hijri calendar, Ramaḍān and ʿĪd styling, adhkar and Qur’an reminders</label>
