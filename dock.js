@@ -1,4 +1,4 @@
-// dock.js: the "bubble", a glossy circle at the right edge of the screen that can replace the notch
+// dock.js: the "bubble", a glass squircle at the right edge of the screen that can replace the notch
 // while the main window is minimised (like the iPhone's AssistiveTouch). Its colour follows the desktop:
 // the wallpaper (sampled where the bubble sits, plus its most vivid colour), the system accent colour
 // and light/dark mode. Drag it up or down; hover for the controls; click to reopen the app.
@@ -8,8 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 
-const W = 380, H = 280, B = 62, M = 12;          // window, bubble diameter, gap from the screen edge
-const PW = 286, PH = 176;                         // the panel that opens on hover
+const W = 420, H = 300, B = 76, M = 14;          // window, bubble size, gap from the screen edge
+const PW = 300, PH = 188;                         // the panel that opens on hover
 const BX = W - M - B / 2, BY = H / 2;             // bubble centre inside the window
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -81,7 +81,9 @@ async function desktopTint() {
 }
 
 // ─── The bubble window ───────────────────────────────────────────────────
-module.exports = function createDock({ preload, html, lang = 'en', onCmd, onMenu, onPos }) {
+module.exports = function createDock({ preload, html, lang = 'en', onCmd, onMenu, onPos, theme = () => 'dark' }) {
+  let sentTheme = null;
+  const sendTheme = () => { const t = theme() === 'light' ? 'light' : 'dark'; if (t !== sentTheme && w && !w.isDestroyed()) { sentTheme = t; w.webContents.send('dock:theme', t); } };
   let w = null, poll = null, over = false, open = false, drag = null, tint = null, tintAt = 0, status = {};
   const POS = () => path.join(app.getPath('userData'), 'bubble.json');
   const getF = () => { try { return clamp(+JSON.parse(fs.readFileSync(POS(), 'utf8')).f || 0.5, 0, 1); } catch { return 0.5; } };
@@ -109,8 +111,8 @@ module.exports = function createDock({ preload, html, lang = 'en', onCmd, onMenu
       if (!w || w.isDestroyed() || !w.isVisible()) { clearInterval(poll); poll = null; over = false; open = false; return; }
       const p = screen.getCursorScreenPoint(), b = w.getBounds(), x = p.x - b.x, y = p.y - b.y;
       if (drag) { const wa = area(); place((drag.cy0 + (p.y - drag.y0) - wa.y) / wa.height); return; }
-      const onBubble = (x - BX) ** 2 + (y - BY) ** 2 <= (B / 2 + 3) ** 2;
-      const onPanel = open && x >= W - M - B - 10 - PW && x <= W && y >= BY - PH / 2 - 4 && y <= BY + PH / 2 + 4;
+      const onBubble = Math.abs(x - BX) <= B / 2 + 3 && Math.abs(y - BY) <= B / 2 + 3;
+      const onPanel = open && x >= W - M - B - 14 - PW && x <= W && y >= BY - PH / 2 - 4 && y <= BY + PH / 2 + 4;
       setOver(onBubble || onPanel);
       if (onBubble && !open) { enterAt ||= Date.now(); if (Date.now() - enterAt > 260) setOpen(true); } else if (!onBubble) enterAt = 0;
       if (!onBubble && !onPanel) setOpen(false);
@@ -124,9 +126,9 @@ module.exports = function createDock({ preload, html, lang = 'en', onCmd, onMenu
       w.setAlwaysOnTop(true, 'screen-saver');
       w.setIgnoreMouseEvents(true, { forward: true });
       place(getF());
-      w.loadFile(html, { query: { lang } });
-      w.webContents.once('did-finish-load', async () => { w.webContents.send('status', status); await refreshTint(true); w.showInactive(); track(); });
-    } else { place(getF()); w.webContents.send('status', status); w.showInactive(); track(); refreshTint(false); }
+      sentTheme = null; w.loadFile(html, { query: { lang } });
+      w.webContents.once('did-finish-load', async () => { sendTheme(); w.webContents.send('status', status); await refreshTint(true); w.showInactive(); track(); });
+    } else { place(getF()); sendTheme(); w.webContents.send('status', status); w.showInactive(); track(); refreshTint(false); }
   }
   function hide() { if (w && !w.isDestroyed()) w.hide(); setOver(false); open = false; drag = null; }
   const visible = () => !!(w && !w.isDestroyed() && w.isVisible());
@@ -145,7 +147,7 @@ module.exports = function createDock({ preload, html, lang = 'en', onCmd, onMenu
   setInterval(() => { if (visible()) refreshTint(true); }, 5 * 60e3);
   return {
     show, hide, visible,
-    status(s) { status = s; if (visible()) w.webContents.send('status', s); },
+    status(s) { status = s; if (visible()) { sendTheme(); w.webContents.send('status', s); } },
     pulse() { if (visible()) w.webContents.send('pulse'); },
     win: () => w,
     destroy() { if (w && !w.isDestroyed()) w.destroy(); },
