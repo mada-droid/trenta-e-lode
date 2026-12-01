@@ -341,7 +341,11 @@ document.addEventListener('click', async e => {
       toast('Data folder: ' + h.hub + ' (files in the old folder were not moved)'); if (!$('#onb').classList.contains('hidden')) onbRender(); else render(); break;
     }
     case 'tour': closeModal(); tourStart(); break;
-    case 'update-check': { const el2 = $('#upd-status'); if (el2) el2.textContent = 'Checking…'; UPDST = await window.api.updateCheck(); const t2 = $('#upd-status'); if (t2) t2.textContent = updLabel(); if (UPDST.state === 'uptodate') toast('You have the latest version'); break; }
+    case 'update-check': { const el2 = $('#upd-status'); if (el2) el2.textContent = 'Checking…'; UPDST = await window.api.updateCheck(); updRefresh(); if (UPDST.state === 'uptodate') toast('You have the latest version'); break; }
+    case 'update-install': UPDST = await window.api.updateAct('install'); updRefresh(); if (!UPDST.canInstall) toast('The download page is open in your browser'); break;
+    case 'update-restart': window.api.updateAct('restart'); break;
+    case 'update-notes': window.api.updateAct('notes'); break;
+    case 'update-hide': UPD_HIDE = true; updRefresh(); break;
     case 'tour-next': TI++; tourShow(); break;
     case 'tour-prev': TI = Math.max(0, TI - 1); tourShow(); break;
     case 'tour-end': tourEnd(); break;
@@ -488,7 +492,13 @@ document.addEventListener('contextmenu', e => {
 });
 document.addEventListener('dblclick', e => { if (document.body.classList.contains('frameless') && e.target.closest('#top') && !e.target.closest('button, input, select, .search, .seg, .drop')) window.api.win('max'); });
 window.api.on('win:state', s => { document.body.classList.toggle('frameless', !!s.frameless); document.body.classList.toggle('maxed', !!s.max); });
-window.api.on('update:status', u => { UPDST = u; const el = $('#upd-status'); if (el) el.textContent = updLabel(); });
+// Keeps the update banner and the Settings box current without re-rendering the whole view.
+function updRefresh() {
+  const box = $('#upd-box'); if (box) box.innerHTML = updBox();
+  const old = $('#upd-banner'), html = updBanner();
+  if (old) { if (html) old.outerHTML = html; else old.remove(); } else if (html) { const v = $('#view'); if (v) v.insertAdjacentHTML('afterbegin', html); }
+}
+window.api.on('update:status', u => { UPDST = u; updRefresh(); });
 window.api.on('popup:history', h => { S.popHist = h; S.unseen = (S.unseen || 0) + 1; topbar(); if (view === 'prayers') render(); });
 window.api.on('content:progress', p => { const t = `${p.step}: ${p.i} / ${p.n}`; ONB.dl = t; const el = $('#dl-prog'); if (el) el.textContent = t; });
 

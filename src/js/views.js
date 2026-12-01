@@ -37,7 +37,7 @@ function topbar() {
 function render() {
   menu();
   const el = $('#view');
-  el.innerHTML = holidayBanner() + (V[view] || V.today)();
+  el.innerHTML = updBanner() + holidayBanner() + (V[view] || V.today)();
   math(el);
   tick();
   (AFTER[view] || (() => {}))();
@@ -602,6 +602,25 @@ function updLabel() {
   if (!u) return v;
   return v + ' · ' + ({ checking: 'checking…', uptodate: 'up to date', available: `version ${u.latest} is available`, downloading: `downloading ${u.latest}… ${u.progress || 0}%`, ready: `${u.latest} ready: it installs when you close the app`, offline: 'no connection, will retry later', error: 'update failed: ' + (u.error || '') }[u.state] || '');
 }
+// What the user can do about an update right now: shown in Settings and in the banner at the top of the app.
+function updActions(banner) {
+  const u = UPDST; if (!u) return '';
+  const b = (a, t, pri) => `<button type="button" class="btn sm ${pri ? 'pri' : ''}" data-a="${a}">${t}</button>`;
+  if (u.state === 'ready') return b('update-restart', 'Restart and update', 1);
+  if (u.state === 'available' || (u.state === 'error' && u.latest)) return (banner ? '' : b('update-notes', 'What’s new')) + b('update-install', u.state === 'error' ? 'Try again' : u.canInstall ? 'Update now' : 'Download', 1);
+  return '';
+}
+function updBox() { return `<span class="muted" id="upd-status">${updLabel()}</span><span class="sp"></span>${updActions()}<button type="button" class="btn sm" data-a="update-check">Check now</button>`; }
+let UPD_HIDE = false; // the banner can be closed for this session; it comes back the next time the app opens
+function updBanner() {
+  const u = UPDST;
+  if (UPD_HIDE || !u || (!['available', 'downloading', 'ready'].includes(u.state) && !(u.state === 'error' && u.latest))) return '';
+  const msg = u.state === 'ready' ? `Trenta e Lode ${esc(u.latest)} is ready. Restart the app to finish updating.`
+    : u.state === 'downloading' ? `Downloading Trenta e Lode ${esc(u.latest)}… ${u.progress || 0}%`
+    : u.state === 'error' ? `The update to version ${esc(u.latest)} did not finish.`
+    : `Trenta e Lode ${esc(u.latest)} is available. You have version ${esc(u.current)}.`;
+  return `<div class="upd-banner" id="upd-banner"><span class="upd-ic">⬆</span><span>${msg}</span><span class="sp"></span><button type="button" class="btn sm" data-a="update-notes">What’s new</button>${updActions(true)}<button type="button" class="x" data-a="update-hide" title="Hide until the app is opened again">×</button></div>`;
+}
 function contentCard() {
   const n = OFFL.adhkar.length, v = OFFL.verses.length;
   return `<div class="card grid"><h2 style="margin:0">Adhkar and Qur’an passages</h2>
@@ -745,7 +764,7 @@ V.settings = () => {
       <h2 style="margin:8px 0 0">Updates</h2>
       <label class="row"><input type="checkbox" name="autoUpdate" ${s.autoUpdate !== false ? 'checked' : ''}> Install updates automatically <span class="small muted">— downloaded in the background, installed when you close the app</span></label>
       <label class="row"><input type="checkbox" name="updateNotify" ${s.updateNotify !== false ? 'checked' : ''}> Tell me when a new version is available <span class="small muted">— a popup to update now or later</span></label>
-      <div class="row small"><span class="muted" id="upd-status">${updLabel()}</span><span class="sp"></span><button type="button" class="btn sm" data-a="update-check">Check now</button></div>
+      <div class="row small" id="upd-box">${updBox()}</div>
       <div class="row"><button class="btn pri">Save</button></div></form>
     <div class="card grid"><h2 style="margin:0">Islamic features</h2>
       <label class="row"><input type="checkbox" data-a="islamic" ${islamicOn() ? 'checked' : ''}> Prayer times, Hijri calendar, Ramaḍān and ʿĪd styling, adhkar and Qur’an reminders</label>
