@@ -68,7 +68,7 @@ The `subject.json` format is documented in [`src/data/AI-GUIDE.md`](src/data/AI-
 
 ## Privacy
 
-Everything stays on your computer: there is no account and no analytics. The app only goes online to search your city (Open-Meteo), download the adhkar and Qur'an passages once, download the background videos from this repository's releases, play YouTube videos and radios, list and play world radio stations (radio-browser.info), look up a subject code when you press *Look up* (a DuckDuckGo search, then the first course pages), and check YouTube IDs suggested by an AI. When you press *Ask* for Claude, ChatGPT or Gemini, the app sends your request and the new files of that subject to the AI you picked, in a window signed in with your own account. Nothing is sent to an AI otherwise.
+Everything stays on your computer: there is no account and no analytics (see the [privacy policy](PRIVACY.md)). The app only goes online to search your city (Open-Meteo), download the adhkar and Qur'an passages once, download the background videos from this repository's releases, play YouTube videos and radios, list and play world radio stations (radio-browser.info), look up a subject code when you press *Look up* (a DuckDuckGo search, then the first course pages), and check YouTube IDs suggested by an AI. When you press *Ask* for Claude, ChatGPT or Gemini, the app sends your request and the new files of that subject to the AI you picked, in a window signed in with your own account. Nothing is sent to an AI otherwise.
 
 ## Build from source
 

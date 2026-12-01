@@ -85,7 +85,9 @@ function refit() { // a monitor was plugged in or unplugged: resize for the scre
   if (free()) setTimeout(() => { if (free()) win.setBounds(sizeFor(screen.getDisplayMatching(win.getBounds()))); }, 900);
 }
 ipcMain.on('win', (_e, c) => { if (!win) return; if (c === 'min') win.minimize(); else if (c === 'max') toggleMax(); else if (c === 'close') win.close(); });
-const CAN_AUTOSTART = process.platform === 'win32' || process.platform === 'darwin';
+// Microsoft Store build (appx): the Store installs updates, and the app cannot add itself to "start at sign-in".
+const STORE = !!process.windowsStore;
+const CAN_AUTOSTART = !STORE && (process.platform === 'win32' || process.platform === 'darwin');
 function setAutostart(on) {
   if (!CAN_AUTOSTART || process.env.TL_SHOT) return;
   const o = { openAtLogin: !!on };
@@ -161,7 +163,7 @@ app.whenReady().then(() => {
   });
   createWindow();
   makeTray();
-  if (!process.env.TL_SHOT) UPD.start();
+  if (!process.env.TL_SHOT && !STORE) UPD.start();
   if (win && !win.isVisible() && !process.env.TL_SHOT && Notification.isSupported()) new Notification({ title: `Trenta e Lode updated to ${PKG.version}`, body: 'It is still running in the hidden icons next to the clock.', icon: ICON }).show();
   screen.on('display-added', refit);
   screen.on('display-removed', refit);
@@ -326,7 +328,7 @@ ipcMain.handle('geo:search', async (_e, q) => {
   return (j.results || []).map(r => ({ name: r.name, region: [r.admin1, r.country].filter(Boolean).join(', '), lat: r.latitude, lon: r.longitude, tz: r.timezone, cc: r.country_code,
     method: METHOD_BY_COUNTRY[r.country_code] || 'MuslimWorldLeague', madhab: HANAFI_COUNTRIES.has(r.country_code) ? 'Hanafi' : 'Shafi' }));
 });
-ipcMain.handle('app:info', () => ({ methods: METHODS, repo: REPO, version: PKG.version, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, canAutostart: CAN_AUTOSTART }));
+ipcMain.handle('app:info', () => ({ methods: METHODS, repo: REPO, version: PKG.version, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, canAutostart: CAN_AUTOSTART, store: STORE }));
 function buildPrayerTable(loc) {
   const coords = new adhan.Coordinates(+loc.lat, +loc.lon);
   const params = adhan.CalculationMethod[loc.method in METHODS ? loc.method : 'MuslimWorldLeague']();
@@ -867,7 +869,7 @@ function notchTrack() {
     notchHover(p.x >= x0 && p.x <= x0 + w && p.y >= b.y - 2 && p.y <= b.y + h);
   }, 50);
 }
-function restoreMain() { if (!win) return; const was = win.isVisible() && !win.isMinimized(); win.show(); if (win.isMinimized()) win.restore(); win.focus(); hideNotch(); if (!was) UPD.onShow(); }
+function restoreMain() { if (!win) return; const was = win.isVisible() && !win.isMinimized(); win.show(); if (win.isMinimized()) win.restore(); win.focus(); hideNotch(); if (!was && !STORE) UPD.onShow(); }
 ipcMain.on('notch:mouse', (_e, ignore) => notchHover(!ignore));
 const overlayCmd = c => { if (c === 'open') return restoreMain(); if (win) win.webContents.send('cmd', c); };
 ipcMain.on('notch:cmd', (_e, c) => overlayCmd(c));
