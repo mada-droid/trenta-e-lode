@@ -7,7 +7,8 @@
 //     Media\                        full-screen focus backgrounds (120 s loops)
 // - Prayer times are computed offline for any city (adhan library), Hijri dates with the Umm al-Qura calendar.
 // - Scheduler: prayer popups (never Fajr), an adhkar / Qur'an popup every N minutes, holiday greetings.
-// - Minimise → the window hides and a "dynamic notch" appears at the top of the screen.
+// - Minimise → the window hides and a "dynamic notch" appears at the top of the screen, or a glossy bubble at the
+//   right edge (dock.js), or nothing (Settings → "When minimised").
 const { app, BrowserWindow, ipcMain, shell, Notification, session, screen, dialog, clipboard, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -16,6 +17,7 @@ const { execFile } = require('child_process');
 const adhan = require('adhan');
 const ISL = require('./src/islamic.js');
 const PKG = require('./package.json');
+const createDock = require('./dock.js');
 
 app.setAppUserModelId('io.github.trentaelode');
 // Own settings folder (does not clash with other apps named "Trenta e Lode"); TL_USERDATA isolates test runs.
@@ -30,7 +32,7 @@ let win, notch = null, pop = null;
 let hub = null;
 const DailySayings = require('./src/data/sayings.js');
 let prefs = {
-  theme: 'dark', notch: true, islamic: true, prayerPopups: true, prayers: { dhuhr: true, asr: true, maghrib: true, isha: true }, prayerSound: true,
+  theme: 'dark', notch: true, notchStyle: 'notch', islamic: true, prayerPopups: true, prayers: { dhuhr: true, asr: true, maghrib: true, isha: true }, prayerSound: true,
   adhkar: true, adhkarEvery: 10, verses: true, dndSim: true, hijriOffset: 0, holidayPopups: true, location: null, autostart: false,
   autoUpdate: true, updateNotify: true,
 };
@@ -109,12 +111,12 @@ function createWindow() {
   win.on('unresponsive', () => logLine('window unresponsive'));
   win.on('responsive', () => logLine('window responsive again'));
   for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) win.on(ev, winState);
-  win.on('minimize', () => { if (prefs.notch && !process.env.TL_SHOT) { win.hide(); showNotch(); } });
+  win.on('minimize', () => { if (overlayStyle() !== 'off' && !process.env.TL_SHOT) { win.hide(); showOverlay(); } });
   win.on('show', hideNotch);
   win.on('restore', hideNotch);
   win.on('resize', shapeSoon);
   win.on('leave-full-screen', () => win.webContents.send('cmd', 'zen-exit'));
-  win.on('closed', () => { win = null; [notch, pop].forEach(w => w && !w.isDestroyed() && w.destroy()); });
+  win.on('closed', () => { win = null; [notch, pop].forEach(w => w && !w.isDestroyed() && w.destroy()); dock.destroy(); });
   // Links clicked inside the app open in the system browser.
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
@@ -387,7 +389,7 @@ ipcMain.on('prefs', (_e, p) => {
   if (p.hub && p.hub !== hub) setHub(p.hub);
   else if (locChanged && hub) ensurePrayerTable(false);
 });
-ipcMain.on('status', (_e, s) => { status = s; if (notch && !notch.isDestroyed() && notch.isVisible()) notch.webContents.send('status', s); });
+ipcMain.on('status', (_e, s) => { status = s; if (notch && !notch.isDestroyed() && notch.isVisible()) notch.webContents.send('status', s); dock.status(s); });
 
 // ─── Subjects & uploaded material ────────────────────────────────────────
 ipcMain.handle('subjects:read', (_e, folders) => {
@@ -470,9 +472,66 @@ ipcMain.handle('folder:open', (_e, which) => { const f = path.resolve(hub, which
 
 // ─── Requests for an AI assistant ────────────────────────────────────────
 // Claude Code works directly in the data folder (it reads CLAUDE.md and the files, and edits subject.json).
-// ChatGPT, Gemini and claude.ai get a self-contained prompt: the student attaches the files and pastes the JSON answer back.
+// ChatGPT, Gemini and Claude (website or desktop app) get a self-contained prompt. Each request gets its own folder
+// "Requests/<name>/" holding the instructions as a file plus the course files (hard links, so no extra space): the
+// student drags the whole folder content into the chat. The instructions then travel with the files even if the
+// clipboard gets overwritten (copying the files with Ctrl C used to replace the prompt, and the AI got files
+// without knowing what to do). The page imports the JSON answer as soon as it is copied.
 function hasClaudeCode() { return new Promise(res => execFile(process.platform === 'win32' ? 'where' : 'which', ['claude'], err => res(!err))); }
 ipcMain.handle('ai:hasClaude', () => hasClaudeCode());
+// Desktop apps of the assistants, if installed. Windows: Start-menu entry (Store or classic install), a shortcut,
+// or the app's URL protocol; macOS: the .app bundle.
+const AI_APPS = {
+  claude: { names: ['claude'], proto: 'claude', mac: 'Claude.app', web: 'https://claude.ai/new' },
+  chatgpt: { names: ['chatgpt'], proto: 'chatgpt', mac: 'ChatGPT.app', web: 'https://chatgpt.com/' },
+  gemini: { names: ['gemini', 'google gemini'], proto: null, mac: 'Gemini.app', web: 'https://gemini.google.com/app' },
+};
+const runOut = (cmd, args, ms = 9000) => new Promise(res => execFile(cmd, args, { windowsHide: true, timeout: ms, maxBuffer: 4e6 }, (err, out) => res(err ? '' : String(out))));
+function findLnk(names) {
+  const roots = [path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs'), path.join(process.env.ProgramData || 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs'), app.getPath('desktop')];
+  const walk = (dir, depth) => {
+    let list = []; try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return null; }
+    for (const d of list) {
+      if (d.isFile() && /\.lnk$/i.test(d.name) && names.includes(d.name.slice(0, -4).trim().toLowerCase())) return path.join(dir, d.name);
+      if (d.isDirectory() && depth > 0) { const f = walk(path.join(dir, d.name), depth - 1); if (f) return f; }
+    }
+    return null;
+  };
+  for (const r of roots) { const f = walk(r, 2); if (f) return f; }
+  return null;
+}
+let aiAppsCache = null;
+async function detectAiApps() {
+  const out = {};
+  if (process.platform === 'win32') {
+    const start = (await runOut('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ForEach-Object { $_.Name + "|" + $_.AppID }']))
+      .split(/\r?\n/).map(l => { const i = l.lastIndexOf('|'); return i > 0 ? { name: l.slice(0, i).trim().toLowerCase(), id: l.slice(i + 1).trim() } : null; }).filter(Boolean);
+    for (const [k, a] of Object.entries(AI_APPS)) {
+      const hit = start.find(x => a.names.includes(x.name));
+      if (hit) { out[k] = { how: 'appid', target: hit.id }; continue; }
+      const lnk = findLnk(a.names);
+      if (lnk) { out[k] = { how: 'path', target: lnk }; continue; }
+      if (a.proto && ((await runOut('reg', ['query', 'HKCU\\Software\\Classes\\' + a.proto, '/v', 'URL Protocol'], 4000)) || (await runOut('reg', ['query', 'HKLM\\Software\\Classes\\' + a.proto, '/v', 'URL Protocol'], 4000))))
+        out[k] = { how: 'proto', target: a.proto + '://' };
+    }
+  } else if (process.platform === 'darwin') {
+    for (const [k, a] of Object.entries(AI_APPS)) for (const dir of ['/Applications', path.join(app.getPath('home'), 'Applications')]) {
+      const f = path.join(dir, a.mac); if (fs.existsSync(f)) { out[k] = { how: 'path', target: f }; break; }
+    }
+  }
+  return out;
+}
+ipcMain.handle('ai:apps', async (_e, fresh) => { if (fresh || !aiAppsCache) aiAppsCache = await detectAiApps(); return Object.fromEntries(Object.keys(aiAppsCache).map(k => [k, true])); });
+async function openAiApp(k) {
+  if (!aiAppsCache) aiAppsCache = await detectAiApps();
+  const a = aiAppsCache[k]; if (!a) return false;
+  try {
+    if (a.how === 'appid') { execFile('explorer.exe', ['shell:AppsFolder\\' + a.target], { windowsHide: true }); return true; }
+    if (a.how === 'path') return !(await shell.openPath(a.target));
+    await shell.openExternal(a.target); return true;
+  } catch (err) { logLine('ai app', k, String(err)); return false; }
+}
+const INSTR = '00 - Instructions for the AI.md';
 ipcMain.handle('ai:request', async (_e, r) => {
   const dir = path.join(hub, 'Requests'); fs.mkdirSync(dir, { recursive: true });
   const n = new Date(), stamp = `${n.getFullYear()}${pad(n.getMonth() + 1)}${pad(n.getDate())}-${pad(n.getHours())}${pad(n.getMinutes())}`;
@@ -489,32 +548,52 @@ ipcMain.handle('ai:request', async (_e, r) => {
   ].join('\n');
   const mdFile = path.join(dir, name + '.md');
   fs.writeFileSync(mdFile, md, 'utf8');
-  let prompt, launcher = null, url = null;
+  let prompt, launcher = null, url = null, via = r.via === 'app' ? 'app' : 'web', folder = null;
+  const attached = [];
   if (r.ai === 'claude-code') {
     prompt = `Process the request Requests/${name}.md following CLAUDE.md: topics, verified YouTube videos, flashcards, study plan and calendar for the new files`;
     launcher = path.join(dir, name + ' - open Claude Code.cmd');
     fs.writeFileSync(launcher, `@echo off\r\ncd /d "${hub}"\r\nclaude "${prompt}"\r\n`, 'utf8');
     shell.openPath(launcher);
   } else {
+    // The files, flattened as "<topic> - <file>", next to the instructions.
+    folder = path.join(dir, name); fs.mkdirSync(folder, { recursive: true });
+    const map = [];
+    for (const rel of r.files) {
+      const src = path.resolve(subjDir, rel); if (!src.startsWith(path.resolve(subjDir)) || !fs.existsSync(src)) continue;
+      const flat = safe(rel.replace(/[\\/]+/g, ' - ')) || path.basename(rel), dst = path.join(folder, flat);
+      try { fs.linkSync(src, dst); } catch { try { fs.copyFileSync(src, dst); } catch { continue; } }
+      map.push([flat, rel]); attached.push(flat);
+    }
     prompt = [
       `I am a university student using the study app "Trenta e Lode". Please turn my course material for the subject "${r.subject}" into study data for the app.`,
-      `I am attaching these files (they are in the folder "${subjDir}"):`, ...r.files.map(f => '- ' + f), '',
+      '',
+      map.length ? 'My course files are attached to this message. Each attached file name stands for this path in the app (use the path on the right in "processed" and in the "f" fields of "resources"):' : 'I have no files for this request: work from my notes below.',
+      ...map.map(([f, rel]) => `- ${f}  →  ${rel}`), '',
+      `If you cannot see the attached files, tell me so in one sentence and wait: do not invent their content. (These instructions are also attached as "${INSTR}".)`, '',
       md.split('\n').slice(6).join('\n'),
-      'Instructions:',
+      'What to do:',
       '1. Read the attached files and derive the topics, what I must know for each one ("know"), and the kind of exam question to expect ("exam").',
       `2. For each topic suggest 1 main YouTube lecture plus 1–3 alternatives in ${r.lang}. Only use videos you are sure exist; give the 11-character video IDs. The app verifies every ID and drops the wrong ones.`,
       `3. Build a day-by-day plan from ${isoDay(new Date(Date.now() + 864e5))}${r.exam ? ' until the day before the exam ' + r.exam : ''}: about ${r.dailyGoal} Pomodoros per day across all my subjects (see the busy days), lighter on Sundays, with review and practice days.`,
       '4. Add flashcards for definitions, theorems and formulas (LaTeX between $…$).',
-      '5. Put every processed file path (as listed above) in "processed".',
-      'Answer with ONE JSON object only, in a ```json code block, following exactly this format:', '', schema,
+      '5. Put every processed file path (the paths on the right above) in "processed".',
+      'Answer with ONE JSON object only, in a ```json code block, following exactly this format. I will copy your answer back into the app, which reads it automatically.', '', schema,
     ].join('\n');
-    url = r.ai === 'chatgpt' ? 'https://chatgpt.com/' : r.ai === 'gemini' ? 'https://gemini.google.com/app' : 'https://claude.ai/new';
-    shell.openExternal(url);
-    if (r.files.length) shell.openPath(subjDir); // so the files can be dragged into the chat
+    fs.writeFileSync(path.join(folder, INSTR), prompt, 'utf8');
+    url = (AI_APPS[r.ai] || AI_APPS.claude).web;
+    if (!process.env.TL_SHOT) { // self-tests do not open apps, websites or folders
+      if (via === 'app' && !(await openAiApp(r.ai))) via = 'web';
+      if (via === 'web') shell.openExternal(url);
+      shell.openPath(folder); // so the files and the instructions can be dragged into the chat
+    }
   }
   clipboard.writeText(prompt);
-  return { file: mdFile, name, prompt, launcher, url };
+  return { file: mdFile, name, prompt, launcher, url, via, folder, attached: folder ? [INSTR, ...attached] : [] };
 });
+ipcMain.handle('ai:copy', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
+ipcMain.handle('ai:clip', () => clipboard.readText());
+ipcMain.handle('ai:folder', (_e, f) => { const p = path.resolve(String(f || '')); if (p.startsWith(path.resolve(hub, 'Requests') + path.sep)) shell.openPath(p); });
 
 // ─── Notch ───────────────────────────────────────────────────────────────
 function showNotch() {
@@ -529,7 +608,7 @@ function showNotch() {
     notch.webContents.once('did-finish-load', () => { notch.webContents.send('status', status); notch.showInactive(); notchTrack(); });
   } else { notch.webContents.send('status', status); notch.showInactive(); notchTrack(); }
 }
-function hideNotch() { if (notch && !notch.isDestroyed()) notch.hide(); notchHover(false); }
+function hideNotch() { if (notch && !notch.isDestroyed()) notch.hide(); notchHover(false); dock.hide(); }
 // On Windows the forwarded mouse events of a click-through window stop arriving once another app has
 // focus, so the notch never "heard" the pointer. Poll the cursor instead and switch click-through on/off.
 let notchPoll = null, notchOver = false;
@@ -548,11 +627,27 @@ function notchTrack() {
 }
 function restoreMain() { if (!win) return; win.show(); if (win.isMinimized()) win.restore(); win.focus(); hideNotch(); }
 ipcMain.on('notch:mouse', (_e, ignore) => notchHover(!ignore));
-ipcMain.on('notch:cmd', (_e, c) => { if (c === 'open') return restoreMain(); if (win) win.webContents.send('cmd', c); });
-ipcMain.on('notch:menu', () => {
+const overlayCmd = c => { if (c === 'open') return restoreMain(); if (win) win.webContents.send('cmd', c); };
+ipcMain.on('notch:cmd', (_e, c) => overlayCmd(c));
+// What appears while the window is minimised: 'notch' (top centre), 'bubble' (right edge) or 'off' (taskbar only).
+const overlayStyle = () => prefs.notchStyle === 'off' || prefs.notch === false ? 'off' : prefs.notchStyle === 'bubble' ? 'bubble' : 'notch';
+function showOverlay() { if (overlayStyle() === 'bubble') { if (notch && !notch.isDestroyed()) notch.hide(); notchHover(false); dock.show(); } else { dock.hide(); showNotch(); } }
+function setOverlayStyle(st) {
+  prefs.notchStyle = st; prefs.notch = st !== 'off';
+  if (win) win.webContents.send('cmd', 'notch-style:' + st); // the page saves it in Settings
+  if (st === 'off') { hideNotch(); if (win) { win.show(); win.minimize(); } } else showOverlay();
+}
+function overlayMenu(w) {
+  const st = overlayStyle();
   Menu.buildFromTemplate([{ label: 'Open Trenta e Lode', click: restoreMain }, { label: 'Focus mode (full screen)', click: () => { restoreMain(); win.webContents.send('cmd', 'zen'); } },
-    { type: 'separator' }, { label: 'Quit', click: () => app.quit() }]).popup({ window: notch });
-});
+    { type: 'separator' },
+    { label: 'Dynamic notch at the top', type: 'radio', checked: st === 'notch', click: () => setOverlayStyle('notch') },
+    { label: 'Bubble on the right edge', type: 'radio', checked: st === 'bubble', click: () => setOverlayStyle('bubble') },
+    { label: 'Hide it (minimise to the taskbar)', click: () => setOverlayStyle('off') },
+    { type: 'separator' }, { label: 'Quit', click: () => app.quit() }]).popup({ window: w });
+}
+ipcMain.on('notch:menu', () => overlayMenu(notch));
+const dock = createDock({ preload: OV_PRELOAD, html: path.join(__dirname, 'src', 'bubble.html'), lang: 'en', onCmd: overlayCmd, onMenu: overlayMenu });
 
 // ─── Popups ──────────────────────────────────────────────────────────────
 let popState = { q: {}, fired: {}, history: [], lastAdhkar: 0, lastHoliday: '', n: 0 };
@@ -566,6 +661,7 @@ function showPopup(m) {
   popState.history = popState.history.slice(0, 40); savePop();
   if (win) win.webContents.send('popup:history', popState.history);
   if (notch && !notch.isDestroyed() && notch.isVisible()) notch.webContents.send('pulse');
+  dock.pulse();
   if (!pop || pop.isDestroyed()) {
     pop = new BrowserWindow({ width: 440, height: 300, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, show: false,
       hasShadow: false, fullscreenable: false, minimizable: false, maximizable: false, webPreferences: { preload: OV_PRELOAD, contextIsolation: true } });
@@ -697,6 +793,13 @@ if (process.env.TL_SHOT) app.whenReady().then(async () => {
       if (js) await notch.webContents.executeJavaScript(decodeURIComponent(js));
       await wait(1000);
       fs.writeFileSync(path.join(dir, name.slice(1) + '.png'), (await notch.webContents.capturePage()).toPNG()); hideNotch(); continue;
+    }
+    if (name.startsWith('@bubble')) {
+      dock.show(); await wait(2000);
+      if (js) await dock.win().webContents.executeJavaScript(decodeURIComponent(js));
+      await wait(900);
+      fs.writeFileSync(path.join(dir, name.slice(1) + '.png'), (await dock.win().webContents.capturePage()).toPNG());
+      fs.writeFileSync(path.join(dir, name.slice(1) + '-tint.json'), JSON.stringify(await dock.tint(), null, 1)); dock.hide(); continue;
     }
     if (name.startsWith('@pop')) {
       if (js) prefs.theme = decodeURIComponent(js);
