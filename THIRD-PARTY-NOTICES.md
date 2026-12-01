@@ -10,6 +10,7 @@ Trenta e Lode itself is released under the MIT license (see `LICENSE`). It uses 
 | [KaTeX](https://katex.org/) | MIT | Renders the formulas in flashcards and the formula sheet. |
 | [adhan-js](https://github.com/batoulapps/adhan-js) | MIT | Computes the prayer times offline. |
 | [pdf-lib](https://github.com/Hopding/pdf-lib) | MIT | Combines the course PDFs and images into one PDF for the AI. |
+| [Natural Earth](https://www.naturalearthdata.com/) 1:110m countries, via [world-atlas](https://github.com/topojson/world-atlas) | Public domain (data) · ISC (world-atlas) | The world map of the radio page, pre-drawn into `src/data/world-map.js`. |
 | [Amiri / Amiri Quran fonts](https://github.com/aliftype/amiri) | SIL Open Font License 1.1 | Arabic text (`src/fonts`). |
 
 ## Downloaded by the app on the student's computer (not included in this repository)
@@ -21,6 +22,8 @@ Trenta e Lode itself is released under the MIT license (see `LICENSE`). It uses 
 | City search for the prayer-time location | [Open-Meteo Geocoding API](https://open-meteo.com/) | Only the city name typed by the user is sent. |
 | Lofi radios | YouTube (Lofi Girl, Chillhop Music) | Played through the official YouTube embed; the app looks up the stream that is live at that moment. |
 | Video lectures suggested by an AI | YouTube | Every video ID is checked with YouTube's oEmbed endpoint before it is added. |
+| World radio stations (names, logos, stream links) | [Radio Browser](https://www.radio-browser.info/) | A free, open, community-run directory. Streams are played straight from each station; a listen is counted as the directory asks. |
+| Subject code lookup | [DuckDuckGo](https://duckduckgo.com/) search, then the first result pages | Only when the user presses *Look up*; only the code, university and subject name typed are searched. |
 
 ## Focus-mode backgrounds
 

@@ -138,7 +138,7 @@ async function aiWhere(sel, ai, note) {
 }
 async function askAi(sel, ai, note, via) {
   const files = aiNewFiles(sel);
-  const r = await window.api.aiRequest({ ai, via, subject: sel.name, folder: sel.folder, files, note, exam: sel.exam, dailyGoal: S.settings.dailyGoal, focus: S.settings.focus, lang: S.settings.videoLang, busy: busyDays(sel.id) });
+  const r = await window.api.aiRequest({ ai, via, subject: sel.name, folder: sel.folder, files, note, exam: sel.exam, dailyGoal: S.settings.dailyGoal, focus: S.settings.focus, lang: S.settings.videoLang, busy: busyDays(sel.id), about: subjAbout(sel) });
   for (const x of files) S.files[sel.id + '|' + x] = { req: r.name, at: Date.now() };
   S.requests.push({ id: uid(), subj: sel.id, ai, via: r.via, at: Date.now(), name: r.name, files });
   save();
@@ -286,10 +286,71 @@ document.addEventListener('click', async e => {
     case 'noise': toggleNoise(); render(); break;
     case 'lofi-toggle': case 'lofi-toggle-z': lofiToggle(); if (view === 'pomodoro' && !zen) render(); break;
     case 'lofi-stop': lofiPause(); break;
-    case 'lofi-next': if (S.settings.lofi.src === 'gen') { Lofi.next(); toast('♫ ' + Lofi.name); } else { const i = LOFI_SRC.findIndex(x => x[0] === S.settings.lofi.src); lofiSetSrc(LOFI_SRC[(i + 1) % LOFI_SRC.length][0]); } break;
+    case 'lofi-next': {
+      const src = S.settings.lofi.src;
+      if (src === 'gen') { Lofi.next(); toast('♫ ' + Lofi.name); }
+      else if (src === 'mine') plNext(1);
+      else if (src === 'station') wrNext();
+      else { const yts = LOFI_SRC.filter(x => x[3]), i = yts.findIndex(x => x[0] === src); lofiSetSrc(yts[(i + 1) % yts.length][0]); }
+      break;
+    }
+    // The player under the menu, your playlist, the world radio, your backgrounds.
+    case 'media-close': if (MEDIA.lofi) lofiPause(); mediaStop(); break;
+    case 'media-big': MEDIA.big = !MEDIA.big; $('#media').classList.toggle('big', MEDIA.big); break;
+    case 'fplay': mediaMaterial(d.rel); break;
+    case 'pl-prev': plNext(-1); break;
+    case 'pl-next': plNext(1); break;
+    case 'pl-play': { if (S.settings.lofi.src !== 'mine') { S.settings.lofi.src = 'mine'; save(); radioStop(); } mediaStop(true); MEDIA.pi = +d.i; lofiPlay(); render(); break; }
+    case 'pl-add': {
+      const add = await window.api.mediaAdd('playlist'); if (!add.length) break;
+      plList().push(...add); save(); toast(`${plural(add.length, 'file')} added to your playlist`); render(); break;
+    }
+    case 'pl-del': {
+      const L = plList(), it = L[+d.i]; if (!it) break;
+      L.splice(+d.i, 1); if (it.f) window.api.mediaRemove('playlist', it.f);
+      if (MEDIA.pi >= L.length) MEDIA.pi = 0; save(); render(); break;
+    }
+    case 'pl-shuffle': S.settings.plShuffle = !S.settings.plShuffle; save(); el.classList.toggle('on', S.settings.plShuffle); break;
+    case 'wr-tag': WR.tag = WR.tag === d.t ? '' : d.t; WR.q = ''; { const qi = $('#wr-q'); if (qi) qi.value = ''; } document.querySelectorAll('.wr-tags button').forEach(b => b.classList.toggle('on', b.dataset.t === WR.tag)); wrSearch(); break;
+    case 'wr-top': WR.cc = null; WR.q = ''; WR.tag = ''; document.querySelectorAll('#wr-c path.on, .wr-tags .on').forEach(p => p.classList.remove('on')); { const qi = $('#wr-q'); if (qi) qi.value = ''; } wrTop(); break;
+    case 'wr-zoom': wrZoom(+d.z); break;
+    case 'wr-play': wrPlay(WR.list && WR.list[+d.i]); break;
+    case 'bg-add': {
+      const add = await window.api.mediaAdd('bg'); if (!add.length) break;
+      const list = (S.settings.customBgs ||= []);
+      for (const a of add) list.push({ id: 'c' + uid(), t: a.t, f: a.f, kind: /\.(mp4|webm|mov|m4v)$/i.test(a.f) ? 'video' : 'image' });
+      S.settings.zenBg = list[list.length - 1].id; save(); toast('🖼 Your background is ready: it shows behind the timer and in full screen'); render(); break;
+    }
+    case 'bg-del': {
+      const list = S.settings.customBgs || [], c = list.find(x => x.id === d.k); if (!c) break;
+      S.settings.customBgs = list.filter(x => x.id !== d.k); window.api.mediaRemove('bg', c.f);
+      if (S.settings.zenBg === d.k) S.settings.zenBg = 'collina'; save(); render(); break;
+    }
+    case 'pomo-preset': {
+      Object.assign(S.settings, { focus: +d.f, short: +d.s, long: +d.l });
+      if (!P.running) P.left = modeLen(P.mode); save(); sendPrefs(); tick(); render(); toast(`⏱ ${d.f} min focus · ${d.s} min break · ${d.l} min long break`); break;
+    }
+    case 'pomo-len-edit': sub.lenEdit = !sub.lenEdit; render(); break;
+    case 'subj-lookup': {
+      const f = el.closest('form'), fd = Object.fromEntries(new FormData(f));
+      if (!(fd.code || '').trim() && !(fd.name || '').trim()) { toast('Type the subject code first'); break; }
+      SUBJ_INFO = null; SUBJ_LOOK = 'busy'; $('#subj-look').innerHTML = subjInfoHtml();
+      SUBJ_LOOK = await window.api.subjectLookup({ code: fd.code, uni: fd.uni, name: fd.name }).catch(() => ({ error: 'The search needs an internet connection.' }));
+      const box = $('#subj-look'); if (box) box.innerHTML = subjInfoHtml(); break;
+    }
+    case 'subj-use': {
+      const r = SUBJ_LOOK && SUBJ_LOOK.results && SUBJ_LOOK.results[+d.i]; if (!r) break;
+      const f = el.closest('form');
+      SUBJ_INFO = { url: r.url, title: r.title, description: r.description || r.snippet || '', facts: r.facts || {}, excerpt: r.excerpt || '', at: today() };
+      const set = (n, v) => { const i = f.elements[n]; if (i && !i.value.trim() && v) i.value = v; };
+      set('name', r.title.split(/\s[|–—-]\s/)[0].replace(new RegExp(String(f.elements.code.value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').replace(/^[\s:·-]+|[\s:·-]+$/g, ''));
+      set('prof', SUBJ_INFO.facts.professor); set('credits', SUBJ_INFO.facts.credits);
+      $('#subj-look').innerHTML = subjInfoHtml(); break;
+    }
+    case 'subj-info-clear': SUBJ_INFO = null; $('#subj-look').innerHTML = subjInfoHtml(); break;
     case 'zen': zenOn(); break;
-    case 'zen-pick': S.settings.zenBg = d.k; save(); if (BGSTATE[ZBG[d.k].f] !== true) bgDownload(ZBG[d.k].f); render(); break;
-    case 'zen-bg': { const k = Object.keys(ZBG); S.settings.zenBg = k[(k.indexOf(S.settings.zenBg) + 1) % k.length]; save(); zenBuild(); toast('🎞 ' + ZBG[S.settings.zenBg].t); break; }
+    case 'zen-pick': S.settings.zenBg = d.k; save(); if (ZBG[d.k] && BGSTATE[ZBG[d.k].f] !== true) bgDownload(ZBG[d.k].f); render(); break;
+    case 'zen-bg': { const k = bgKeys(); S.settings.zenBg = k[(k.indexOf(S.settings.zenBg) + 1) % k.length]; save(); zenBuild(); toast('🎞 ' + bgOf(S.settings.zenBg).t); break; }
     case 'zen-off': zenOff(); break;
     case 'compact-on': document.body.classList.add('compact'); await window.api.compact(true); tick(); break;
     case 'compact-off': document.body.classList.remove('compact'); await window.api.compact(false); render(); break;
@@ -407,13 +468,18 @@ document.addEventListener('change', e => {
   }
   if (a === 'lofi-src' || a === 'lofi-src-sel') lofiSetSrc(el.value);
   if (a === 'lofi-auto') { S.settings.lofi.auto = el.checked; save(); }
-  if (a === 'pref') { S.settings[el.dataset.k] = el.checked; save(); sendPrefs(); }
-  if (a === 'pref-num') { S.settings[el.dataset.k] = +el.value; save(); sendPrefs(); if (el.dataset.k === 'hijriOffset') { applyHoliday(); render(); } }
+  if (a === 'pref') { S.settings[el.dataset.k] = el.checked; save(); sendPrefs(); if (el.dataset.k === 'timerBg' && view === 'pomodoro') render(); }
+  if (a === 'pref-num') {
+    if (el.value === '' || !el.checkValidity()) return;
+    S.settings[el.dataset.k] = +el.value; save(); sendPrefs();
+    if (el.dataset.k === 'hijriOffset') { applyHoliday(); render(); }
+    if (['focus', 'short', 'long', 'longEvery'].includes(el.dataset.k)) { if (!P.running) P.left = modeLen(P.mode); tick(); const sb = $('#view .sub'); if (sb && view === 'pomodoro') sb.textContent = `${S.settings.focus} minutes of focus, ${S.settings.short} of break, a long break of ${S.settings.long} every ${S.settings.longEvery}. Phone in another room.`; }
+  }
 });
 document.addEventListener('input', e => {
   const a = e.target.dataset.a;
   if (a === 'formula-q') { sub.q = e.target.value; sub.focusQ = true; render(); }
-  if (a === 'lofi-vol') { S.settings.lofi.vol = +e.target.value; Lofi.volume(+e.target.value); radioCmd('setVolume', [Math.round(+e.target.value * 100)]); save(); }
+  if (a === 'lofi-vol') { S.settings.lofi.vol = +e.target.value; Lofi.volume(+e.target.value); radioCmd('setVolume', [Math.round(+e.target.value * 100)]); mediaVolume(+e.target.value); save(); }
   if (e.target.id === 'q') showSearch();
 });
 // ─── Settings apply by themselves ────────────────────────────────────────
@@ -472,6 +538,11 @@ document.addEventListener('submit', async e => {
     if (ai === 'claude-code') return askAi(sel, ai, note, 'cli');
     askAi(sel, ai, note, 'auto'); // the app does it all; "Do it by hand instead" is in the progress window
   }
+  if (kind === 'pl-yt') {
+    const id = ytIdOf(fd.u); if (!id) return toast('That is not a YouTube video link');
+    let t = 'YouTube video'; try { const ok = await window.api.ytCheck([id]); if (!ok[id]) return toast('That YouTube video was not found'); t = ok[id].title || t; } catch { /* offline: keep it anyway */ }
+    plList().push({ yt: id, t }); save(); toast('♪ Added: ' + t); render();
+  }
   if (kind === 'ai-import') {
     const sel = subjDef(AIWAIT && f.closest('#modal') ? AIWAIT.subj : (sub.ms || CUR));
     if (await importAi(sel, fd.json)) { if (AIWAIT && AIWAIT.subj === sel.id) AIWAIT = null; if (f.closest('#modal')) closeModal(); render(); }
@@ -479,7 +550,7 @@ document.addEventListener('submit', async e => {
   if (kind === 'settings') {
     const s = S.settings;
     for (const k of ['focus', 'short', 'long', 'longEvery', 'dailyGoal', 'newCardsPerDay']) if (numOk(f, k)) s[k] = +fd[k];
-    for (const k of ['autoBreak', 'autoFocus', 'sound', 'uiSound', 'sayingReminders', 'autostart', 'autoUpdate', 'updateNotify']) s[k] = !!fd[k];
+    for (const k of ['autoBreak', 'autoFocus', 'sound', 'uiSound', 'sayingReminders', 'autostart', 'autoUpdate', 'updateNotify', 'closeToTray']) s[k] = !!fd[k];
     s.notchStyle = ['notch', 'bubble', 'off'].includes(fd.notchStyle) ? fd.notchStyle : 'notch'; s.notch = s.notchStyle !== 'off';
     s.name = (fd.name || '').trim(); s.videoLang = (fd.videoLang || 'English').trim() || 'English';
     s.theme = fd.theme; document.body.classList.toggle('light', s.theme === 'light');
@@ -502,10 +573,12 @@ document.addEventListener('submit', async e => {
     if (s) {
       if (name !== s.name) { const nf = await window.api.subjectRename(s.folder, name); if (!nf) return toast('A subject folder with that name already exists.'); s.folder = nf; }
       Object.assign(s, { name, code: (fd.code || '').trim(), exam: fd.exam || '', start: fd.start || '', color: fd.color || s.color });
+      if (kind === 'subj-save') Object.assign(s, { uni: (fd.uni || '').trim(), prof: (fd.prof || '').trim(), credits: (fd.credits || '').trim(), notes: (fd.notes || '').trim(), info: SUBJ_INFO || null });
     } else {
       if (subjects().some(x => x.name.toLowerCase() === name.toLowerCase())) return toast('You already have a subject with that name.');
       const folder = await window.api.subjectFolder(name);
       s = { id: 's' + uid(), name, code: (fd.code || '').trim(), exam: fd.exam || '', start: fd.start || '', color: fd.color || SUBJ_COLORS[subjects().length % SUBJ_COLORS.length], folder, created: today() };
+      if (kind === 'subj-save') Object.assign(s, { uni: (fd.uni || '').trim(), prof: (fd.prof || '').trim(), credits: (fd.credits || '').trim(), notes: (fd.notes || '').trim(), info: SUBJ_INFO || null });
       S.subjects.push(s); CUR = s.id;
     }
     await loadSubjects();
@@ -574,7 +647,7 @@ window.api.on('content:progress', p => { const t = `${p.step}: ${p.i} / ${p.n}`;
   S.settings.prayers = Object.assign(DEFAULT().settings.prayers, S.settings.prayers);
   if (!['notch', 'bubble', 'off'].includes(S.settings.notchStyle) || (loaded && loaded.settings && !loaded.settings.notchStyle)) S.settings.notchStyle = S.settings.notch === false ? 'off' : 'notch';
   if (!LOFI_SRC.some(x => x[0] === S.settings.lofi.src)) S.settings.lofi.src = 'gen';
-  if (!ZBG[S.settings.zenBg]) S.settings.zenBg = 'collina';
+  if (!ZBG[S.settings.zenBg] && !bgCustom().some(c => c.id === S.settings.zenBg)) S.settings.zenBg = 'collina';
   for (const k of SUBKEYS) delete S[k];
   const h = await window.api.hubInit(S.settings.hub || null);
   S.settings.hub = h.hub; OFFL.hub = h.hub; OFFL.hubUrl = h.hubUrl;

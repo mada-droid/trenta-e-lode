@@ -9,7 +9,9 @@
 // - Scheduler: prayer popups (never Fajr), an adhkar / Qur'an popup every N minutes, holiday greetings.
 // - Minimise → the window hides and a "dynamic notch" appears at the top of the screen, or a glossy bubble at the
 //   right edge (dock.js), or nothing (Settings → "When minimised").
-const { app, BrowserWindow, ipcMain, shell, Notification, session, screen, dialog, clipboard, Menu } = require('electron');
+// - Close (×) → the window hides and the app keeps running in the notification area (tray icon), unless turned off
+//   in Settings. "Quit" in the tray menu really quits.
+const { app, BrowserWindow, ipcMain, shell, Notification, session, screen, dialog, clipboard, Menu, Tray, nativeImage, protocol, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -20,6 +22,10 @@ const PKG = require('./package.json');
 const createDock = require('./dock.js');
 
 app.setAppUserModelId('io.github.trentaelode');
+// Internet radios that only stream over http:// are played through this scheme (the page itself may not load http).
+protocol.registerSchemesAsPrivileged([{ scheme: 'tlstream', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, bypassCSP: true } }]);
+// One copy of the app at a time: opening it again brings the running one back (it may be hidden in the tray).
+if (!process.env.TL_SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Own settings folder (does not clash with other apps named "Trenta e Lode"); TL_USERDATA isolates test runs.
 app.setPath('userData', process.env.TL_USERDATA || path.join(app.getPath('appData'), 'trenta-e-lode'));
 const STATE = () => path.join(app.getPath('userData'), 'state.json');
@@ -34,8 +40,9 @@ const DailySayings = require('./src/data/sayings.js');
 let prefs = {
   theme: 'dark', notch: true, notchStyle: 'notch', islamic: true, prayerPopups: true, prayers: { dhuhr: true, asr: true, maghrib: true, isha: true }, prayerSound: true,
   adhkar: true, adhkarEvery: 10, verses: true, dndSim: true, hijriOffset: 0, holidayPopups: true, location: null, autostart: false,
-  autoUpdate: true, updateNotify: true,
+  autoUpdate: true, updateNotify: true, closeToTray: true,
 };
+let quitting = false, tray = null;
 let status = {};
 const OV_PRELOAD = path.join(__dirname, 'preload-overlay.js');
 const ICON = path.join(__dirname, 'build', 'icon.png');
@@ -116,6 +123,11 @@ function createWindow() {
   win.on('restore', hideNotch);
   win.on('resize', shapeSoon);
   win.on('leave-full-screen', () => win.webContents.send('cmd', 'zen-exit'));
+  // × hides the window: the timer, the reminders and the music keep going, and the tray icon brings it back.
+  win.on('close', e => {
+    if (quitting || process.env.TL_SHOT || prefs.closeToTray === false || process.platform === 'darwin') return;
+    e.preventDefault(); win.hide(); trayTip();
+  });
   win.on('closed', () => { win = null; [notch, pop].forEach(w => w && !w.isDestroyed() && w.destroy()); dock.destroy(); });
   // Links clicked inside the app open in the system browser.
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
@@ -127,13 +139,57 @@ app.whenReady().then(() => {
     d.requestHeaders['Referer'] = 'https://trentaelode.local/';
     cb({ requestHeaders: d.requestHeaders });
   });
+  protocol.handle('tlstream', req => {
+    const u = new URL(req.url).searchParams.get('u') || '';
+    if (!/^https?:\/\//i.test(u)) return new Response('', { status: 400 });
+    return net.fetch(u, { headers: { 'User-Agent': RB_UA } });
+  });
   createWindow();
+  makeTray();
   if (!process.env.TL_SHOT) UPD.start();
   screen.on('display-added', refit);
   screen.on('display-removed', refit);
   if (!process.env.TL_SHOT) { setInterval(scheduleReminders, 15000); setTimeout(scheduleReminders, 8000); }
 });
 app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => { quitting = true; });
+app.on('second-instance', () => restoreMain());
+
+// ─── Tray icon (notification area) ───────────────────────────────────────
+function makeTray() {
+  if (tray || process.env.TL_SHOT) return;
+  try {
+    tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 32, height: 32, quality: 'best' }));
+    tray.setToolTip('Trenta e Lode');
+    tray.on('click', restoreMain);
+    trayMenu();
+  } catch (e) { logLine('tray', String(e)); }
+}
+let trayRunning = null;
+function trayMenu() {
+  if (!tray) return;
+  const running = !!(status.pomo && status.pomo.running); trayRunning = running;
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Trenta e Lode', click: restoreMain },
+    { label: running ? 'Pause the timer' : 'Start the timer', click: () => win && win.webContents.send('cmd', 'toggle') },
+    { label: 'Music on / off', click: () => win && win.webContents.send('cmd', 'lofi') },
+    { type: 'separator' },
+    { label: 'Quit Trenta e Lode', click: () => { quitting = true; app.quit(); } },
+  ]));
+}
+function trayStatus() {
+  if (!tray || !status.pomo) return;
+  const p = status.pomo;
+  tray.setToolTip(`Trenta e Lode · ${p.label} ${p.txt}${p.running ? '' : ' (paused)'}${status.lofi && status.lofi.on ? ' · ♫ ' + status.lofi.name : ''}`.slice(0, 127));
+  if (trayRunning !== !!p.running) trayMenu();
+}
+// The first time the window is closed, say where the app went.
+function trayTip() {
+  const f = path.join(app.getPath('userData'), 'tray-tip.json');
+  if (fs.existsSync(f)) return;
+  try { fs.writeFileSync(f, '{"shown":true}'); } catch { /* ignore */ }
+  if (Notification.isSupported()) new Notification({ title: 'Trenta e Lode is still running', body: 'Your timer, music and reminders keep going. Find it in the hidden icons next to the clock; right-click it to quit.', icon: ICON }).show();
+}
 
 const pad = n => String(n).padStart(2, '0');
 const isoDay = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -389,7 +445,7 @@ ipcMain.on('prefs', (_e, p) => {
   if (p.hub && p.hub !== hub) setHub(p.hub);
   else if (locChanged && hub) ensurePrayerTable(false);
 });
-ipcMain.on('status', (_e, s) => { status = s; if (notch && !notch.isDestroyed() && notch.isVisible()) notch.webContents.send('status', s); dock.status(s); });
+ipcMain.on('status', (_e, s) => { status = s; trayStatus(); if (notch && !notch.isDestroyed() && notch.isVisible()) notch.webContents.send('status', s); dock.status(s); });
 
 // ─── Subjects & uploaded material ────────────────────────────────────────
 ipcMain.handle('subjects:read', (_e, folders) => {
@@ -469,6 +525,130 @@ const inSubjects = rel => { const f = path.resolve(SUBJECTS_DIR(), rel); return 
 ipcMain.handle('files:open', (_e, rel) => { const f = inSubjects(rel); if (f) shell.openPath(f); });
 ipcMain.handle('files:reveal', (_e, rel) => { const f = inSubjects(rel); if (f) shell.showItemInFolder(f); });
 ipcMain.handle('folder:open', (_e, which) => { const f = path.resolve(hub, which || ''); if (!f.startsWith(path.resolve(hub))) return; fs.mkdirSync(f, { recursive: true }); shell.openPath(f); });
+
+// ─── World radio (radio-browser.info: a free, open directory of internet radio stations) ───
+const RB = ['https://all.api.radio-browser.info', 'https://de1.api.radio-browser.info', 'https://de2.api.radio-browser.info', 'https://fi1.api.radio-browser.info'];
+const RB_UA = `TrentaELode/${PKG.version}`;
+let rbAt = 0, rbCountries = null;
+async function rb(q) {
+  for (let k = 0; k < RB.length; k++) {
+    const i = (rbAt + k) % RB.length;
+    try { const r = await net.fetch(RB[i] + q, { headers: { 'User-Agent': RB_UA } }); if (r.ok) { rbAt = i; return await r.json(); } } catch { /* next server */ }
+  }
+  throw new Error('The radio directory is not reachable (are you online?)');
+}
+const slimStation = s => ({ id: s.stationuuid, name: String(s.name || '').trim().slice(0, 90), url: s.url_resolved || s.url, home: s.homepage, fav: s.favicon, cc: s.countrycode, country: s.country,
+  tags: String(s.tags || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 4), codec: s.codec, br: s.bitrate, lat: s.geo_lat, lon: s.geo_long, votes: s.votes, clicks: s.clickcount });
+ipcMain.handle('radio:countries', async () => {
+  if (!rbCountries) { const list = await rb('/json/countries?hidebroken=true'); rbCountries = {}; for (const c of list) if (c.iso_3166_1) rbCountries[c.iso_3166_1.toUpperCase()] = (rbCountries[c.iso_3166_1.toUpperCase()] || 0) + c.stationcount; }
+  return rbCountries;
+});
+ipcMain.handle('radio:search', async (_e, q = {}) => {
+  const p = new URLSearchParams({ hidebroken: 'true', order: q.order || 'clickcount', reverse: 'true', limit: String(Math.max(1, Math.min(+q.limit || 60, 600))) });
+  if (q.cc) p.set('countrycode', String(q.cc).slice(0, 2));
+  if (q.name) p.set('name', String(q.name).slice(0, 80));
+  if (q.tag) p.set('tag', String(q.tag).slice(0, 40));
+  if (q.geo) p.set('has_geo_info', 'true');
+  const list = await rb('/json/stations/search?' + p);
+  return list.filter(s => s.url_resolved || s.url).map(slimStation);
+});
+ipcMain.handle('radio:click', (_e, id) => rb('/json/url/' + encodeURIComponent(String(id))).then(() => true, () => false)); // counts the listen, as the directory asks
+
+// ─── Subject code lookup: a web search for the course code, then the facts found on the first pages ───
+const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+const htmlText = h => String(h).replace(/<(script|style|noscript|svg|nav|footer|header)[\s\S]*?<\/\1>/gi, ' ').replace(/<(br|\/p|\/div|\/li|\/h\d|\/tr|li|h\d)[^>]*>/gi, '\n')
+  .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;|&rsquo;/g, "'")
+  .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(+n)).replace(/[ \t\r\f\v]+/g, ' ').replace(/\n\s*/g, '\n').replace(/\n{2,}/g, '\n').trim();
+function courseFacts(text) {
+  const t = text.slice(0, 200000), f = {};
+  const m1 = t.match(/(\d{1,2}(?:[.,]5)?)\s*(?:CFU|ECTS|credits?|crediti|credit hours)\b/i); if (m1) f.credits = m1[1].replace(',', '.');
+  const m2 = t.match(/(?:professor|prof\.|instructor|lecturer|teacher|docente|titolare|taught by)\s*[:\-–]?\s*((?:Prof\.?\s*)?[A-ZÀ-Ý][\p{L}'’.-]+(?:\s+[A-ZÀ-Ý][\p{L}'’.-]+){1,3})/u); if (m2) f.professor = m2[1].trim();
+  const m3 = t.match(/\b(?:semester|semestre|term|periodo)\b\s*[:\-–]?\s*([^\n.]{1,40})/i); if (m3) f.semester = m3[1].trim();
+  const m4 = t.match(/(?:language of instruction|teaching language|language|lingua(?: di insegnamento)?)\s*[:\-–]\s*([A-Za-zÀ-ÿ]+)/i); if (m4) f.language = m4[1];
+  const pick = re => { const m = t.match(re); return m ? m[2].trim().slice(0, 220) : null; };
+  f.prerequisites = pick(/(prerequisites?|propedeuticit\S*|prerequisiti|requirements)\s*[:\-–]?\s*\n?([^\n]{8,220})/i);
+  f.exam = pick(/(assessment|examination|exam(?:ination)? (?:format|method)|modalit\S* d'esame|modalit\S* di verifica|grading)\s*[:\-–]?\s*\n?([^\n]{8,220})/i);
+  f.books = pick(/(textbooks?|required reading|reading list|testi? (?:di riferimento|consigliati|adottati)|bibliograf\S*)\s*[:\-–]?\s*\n?([^\n]{8,220})/i);
+  for (const k of Object.keys(f)) if (!f[k]) delete f[k];
+  // The syllabus part: lines after "contents / syllabus / programme / learning outcomes", or the start of the page.
+  const lines = t.split('\n').map(l => l.trim()).filter(l => l.length > 3);
+  const at = lines.findIndex(l => /^(course )?(contents?|syllabus|programm?e?|programma|topics|argomenti|learning outcomes|obiettivi|course description|descrizione)\b/i.test(l));
+  const ex = (at >= 0 ? lines.slice(at, at + 40) : lines.slice(0, 40)).join('\n');
+  return { facts: f, excerpt: ex.slice(0, 1800) };
+}
+async function getText(url, ms = 9000) {
+  const r = await net.fetch(url, { headers: { 'User-Agent': CHROME_UA, 'Accept-Language': 'en,it;q=0.8' }, signal: AbortSignal.timeout(ms) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const type = r.headers.get('content-type') || '';
+  if (!/html|text\/plain/i.test(type)) return { skip: type };
+  const buf = await r.arrayBuffer();
+  return { html: Buffer.from(buf.slice(0, 1.5e6)).toString('utf8') };
+}
+ipcMain.handle('subject:lookup', async (_e, q = {}) => {
+  const code = String(q.code || '').trim().slice(0, 40), uni = String(q.uni || '').trim().slice(0, 80), name = String(q.name || '').trim().slice(0, 80);
+  if (!code && !name) return { error: 'Type the subject code first.' };
+  // From the most precise query to the loosest, until something is found.
+  const spaced = code.replace(/[-_.]+/g, ' ');
+  const queries = [...new Set([[code, uni, name].filter(Boolean).join(' '), [spaced, uni].filter(Boolean).join(' '), [spaced, name].filter(Boolean).join(' ')])].filter(Boolean);
+  let results = [], query = '';
+  for (const qq of queries) {
+    query = qq;
+    let html;
+    try {
+      const r = await net.fetch('https://html.duckduckgo.com/html/', { method: 'POST', headers: { 'User-Agent': CHROME_UA, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'q=' + encodeURIComponent(qq), signal: AbortSignal.timeout(12000) });
+      html = await r.text();
+    } catch (e) { return { error: 'The search needs an internet connection.' }; }
+    // Each result: its link and title, then its snippet (until the next result).
+    for (const block of html.split(/<div class="result results_links/).slice(1)) {
+      const a = block.match(/class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/); if (!a) continue;
+      if (/result--ad/.test(block.slice(0, 200))) continue; // ads
+      let url = a[1].replace(/&amp;/g, '&');
+      const ud = url.match(/[?&]uddg=([^&]+)/); if (ud) url = decodeURIComponent(ud[1]);
+      if (url.startsWith('//')) url = 'https:' + url;
+      if (!/^https?:\/\//.test(url) || /duckduckgo\.com\/y\.js/.test(url)) continue;
+      const sn = block.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/);
+      results.push({ url, title: htmlText(a[2]).replace(/^PDF\s+/, '').slice(0, 140), snippet: htmlText(sn ? sn[1] : '').slice(0, 300) });
+      if (results.length >= 8) break;
+    }
+    if (results.length) break;
+  }
+  // Read the first pages (web pages only) for the facts.
+  await Promise.all(results.slice(0, 4).map(async res => {
+    try {
+      const g = await getText(res.url);
+      if (g.html) { const txt = htmlText(g.html); Object.assign(res, courseFacts(txt)); const d = g.html.match(/<meta[^>]+name="description"[^>]+content="([^"]*)"/i); if (d) res.description = htmlText(d[1]).slice(0, 300); }
+      else if (/pdf/i.test(g.skip || '')) res.pdf = true;
+    } catch { /* unreachable page: keep the search result */ }
+  }));
+  return { query, results };
+});
+
+// ─── Your own media: playlist files and full-screen backgrounds (copied into the data folder) ───
+const MEDIA_DIRS = { playlist: 'Playlist', bg: 'Custom backgrounds' };
+ipcMain.handle('media:add', async (_e, kind) => {
+  if (!MEDIA_DIRS[kind]) return [];
+  const r = await dialog.showOpenDialog(win, {
+    title: kind === 'bg' ? 'Choose a picture or a video for the background' : 'Choose music or videos for your playlist', properties: ['openFile', 'multiSelections'],
+    filters: kind === 'bg' ? [{ name: 'Pictures and videos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm', 'mov', 'm4v'] }]
+      : [{ name: 'Music and videos', extensions: ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac', 'mp4', 'webm', 'mov', 'm4v'] }],
+  });
+  if (r.canceled) return [];
+  const dir = path.join(hub, 'Media', MEDIA_DIRS[kind]); fs.mkdirSync(dir, { recursive: true });
+  const out = [];
+  for (const p of r.filePaths) {
+    const ext = path.extname(p), base = path.basename(p, ext);
+    let name = base + ext, i = 2;
+    while (fs.existsSync(path.join(dir, name))) name = `${base} (${i++})${ext}`;
+    try { await fs.promises.copyFile(p, path.join(dir, name)); out.push({ f: name, t: base }); } catch (e) { logLine('media add', String(e)); }
+  }
+  return out;
+});
+ipcMain.handle('media:remove', (_e, kind, name) => {
+  if (!MEDIA_DIRS[kind]) return false;
+  const dir = path.join(hub, 'Media', MEDIA_DIRS[kind]), f = path.resolve(dir, String(name || ''));
+  if (!f.startsWith(path.resolve(dir) + path.sep)) return false;
+  try { fs.unlinkSync(f); return true; } catch { return false; }
+});
 
 // ─── Requests for an AI assistant ────────────────────────────────────────
 // Claude Code works directly in the data folder (it reads CLAUDE.md and the files, and edits subject.json).
@@ -569,6 +749,7 @@ ipcMain.handle('ai:request', async (_e, r) => {
     '## Files to process', ...(r.files.length ? r.files.map(f => `- \`${f}\``) : ['- (no new files)']), '',
     r.note ? '## Notes from the student\n\n' + r.note + '\n' : '',
     r.busy ? '## Days already busy with other subjects (Pomodoros planned)\n\n' + r.busy + '\n' : '',
+    r.about ? '## About the course\n\n' + String(r.about).slice(0, 4000) + '\n' : '',
   ].join('\n');
   const mdFile = path.join(dir, name + '.md');
   fs.writeFileSync(mdFile, md, 'utf8');
@@ -699,7 +880,7 @@ function showPopup(m) {
   if (notch && !notch.isDestroyed() && notch.isVisible()) notch.webContents.send('pulse');
   dock.pulse();
   if (!pop || pop.isDestroyed()) {
-    pop = new BrowserWindow({ width: 440, height: 300, frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, show: false,
+    pop = new BrowserWindow({ width: 440, height: 300, frame: false, transparent: true, resizable: false, closable: false, alwaysOnTop: true, skipTaskbar: true, show: false,
       hasShadow: false, fullscreenable: false, minimizable: false, maximizable: false, webPreferences: { preload: OV_PRELOAD, contextIsolation: true } });
     pop.setAlwaysOnTop(true, 'screen-saver');
     pop.loadFile(path.join(__dirname, 'src', 'popup.html'));
@@ -758,7 +939,7 @@ function scheduleReminders() {
   schedTick();
   const now = new Date();
   if (!prefs.sayingReminders || !status.pomo || status.sim || (status.pomo.running && status.pomo.mode === 'focus')) return;
-  if (!DailySayings.reminderDue(now) || pop?.isVisible() || now - (popState.history[0]?.at || 0) < 60000) return;
+  if (!DailySayings.reminderDue(now) || (pop && !pop.isDestroyed() && pop.isVisible()) || now - (popState.history[0]?.at || 0) < 60000) return;
   const saying = DailySayings.current(now, prefs.islamic);
   if (popState.lastSayingSlot === saying.slot) return;
   popState.lastSayingSlot = saying.slot;
