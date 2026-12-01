@@ -37,7 +37,7 @@ function topbar() {
 function render() {
   menu();
   const el = $('#view');
-  el.innerHTML = holidayBanner() + (V[view] || V.today)();
+  el.innerHTML = updBanner() + holidayBanner() + (V[view] || V.today)();
   math(el);
   tick();
   (AFTER[view] || (() => {}))();
@@ -602,6 +602,25 @@ function updLabel() {
   if (!u) return v;
   return v + ' · ' + ({ checking: 'checking…', uptodate: 'up to date', available: `version ${u.latest} is available`, downloading: `downloading ${u.latest}… ${u.progress || 0}%`, ready: `${u.latest} ready: it installs when you close the app`, offline: 'no connection, will retry later', error: 'update failed: ' + (u.error || '') }[u.state] || '');
 }
+// What the user can do about an update right now: shown in Settings and in the banner at the top of the app.
+function updActions(banner) {
+  const u = UPDST; if (!u) return '';
+  const b = (a, t, pri) => `<button type="button" class="btn sm ${pri ? 'pri' : ''}" data-a="${a}">${t}</button>`;
+  if (u.state === 'ready') return b('update-restart', 'Restart and update', 1);
+  if (u.state === 'available' || (u.state === 'error' && u.latest)) return (banner ? '' : b('update-notes', 'What’s new')) + b('update-install', u.state === 'error' ? 'Try again' : u.canInstall ? 'Update now' : 'Download', 1);
+  return '';
+}
+function updBox() { return `<span class="muted" id="upd-status">${updLabel()}</span><span class="sp"></span>${updActions()}<button type="button" class="btn sm" data-a="update-check">Check now</button>`; }
+let UPD_HIDE = false; // the banner can be closed for this session; it comes back the next time the app opens
+function updBanner() {
+  const u = UPDST;
+  if (UPD_HIDE || !u || (!['available', 'downloading', 'ready'].includes(u.state) && !(u.state === 'error' && u.latest))) return '';
+  const msg = u.state === 'ready' ? `Trenta e Lode ${esc(u.latest)} is ready. Restart the app to finish updating.`
+    : u.state === 'downloading' ? `Downloading Trenta e Lode ${esc(u.latest)}… ${u.progress || 0}%`
+    : u.state === 'error' ? `The update to version ${esc(u.latest)} did not finish.`
+    : `Trenta e Lode ${esc(u.latest)} is available. You have version ${esc(u.current)}.`;
+  return `<div class="upd-banner" id="upd-banner"><span class="upd-ic">⬆</span><span>${msg}</span><span class="sp"></span><button type="button" class="btn sm" data-a="update-notes">What’s new</button>${updActions(true)}<button type="button" class="x" data-a="update-hide" title="Hide until the app is opened again">×</button></div>`;
+}
 function contentCard() {
   const n = OFFL.adhkar.length, v = OFFL.verses.length;
   return `<div class="card grid"><h2 style="margin:0">Adhkar and Qur’an passages</h2>
@@ -658,7 +677,7 @@ V.prayers = () => {
 };
 
 // ─── Materials: upload per subject/topic, build the plan, ask an AI ───────
-const AIS = [['claude-code', 'Claude Code', 'Works in your data folder: reads the files and updates the subject by itself.'], ['claude', 'Claude', 'claude.ai in your browser'], ['chatgpt', 'ChatGPT', 'chatgpt.com in your browser'], ['gemini', 'Gemini', 'gemini.google.com in your browser']];
+const AIS = [['claude-code', 'Claude Code', 'Works in your data folder: reads the files and updates the subject by itself.'], ['claude', 'Claude', 'claude.ai, done for you'], ['chatgpt', 'ChatGPT', 'chatgpt.com, done for you'], ['gemini', 'Gemini', 'gemini.google.com, done for you']];
 let HAS_CLAUDE = null;
 V.materials = () => {
   if (!hasSubjects()) return `<h1>Materials</h1><p class="sub">Your files, one folder per topic, for every subject.</p>` + welcomeCard();
@@ -693,9 +712,8 @@ V.materials = () => {
         <p class="small muted">${fresh.length ? `An AI can read ${fresh.length === all.length ? 'your' : 'the ' + plural(fresh.length, 'new')} ${fresh.length === 1 ? 'file' : 'files'}` : all.length ? `All ${plural(all.length, 'file')} have been processed by an AI already ✓. You can still ask with a note` : 'Upload files first, or ask with a note'} and write real topics, objectives, YouTube videos (in ${esc(S.settings.videoLang)}), flashcards and a smarter calendar.</p>
         <div class="ai-pick">${AIS.filter(([k]) => k !== 'claude-code' || HAS_CLAUDE).map(([k, l, d]) => `<button class="${ai === k ? 'on' : ''}" data-a="ai-pick" data-k="${k}"><b>${l}</b><small>${d}</small></button>`).join('')}</div>
         <form data-form="ai" class="grid"><textarea name="note" placeholder="Notes for the AI (optional): e.g. “the exam is on 18 June”, “focus on exercises”…"></textarea>
-          <div class="row"><button class="btn cta">${ic('spark', 15)} Ask ${esc((AIS.find(x => x[0] === ai) || AIS[2])[1])}</button><span class="small muted">${ai === 'claude-code' ? 'Opens Claude Code in your data folder.' : 'Opens the app or the website, plus a folder with your files and the instructions; then a 3-step guide shows you what to do.'}</span></div>
-          ${ai !== 'claude-code' && S.settings.aiVia?.[ai] ? `<div class="small muted">Opens in ${S.settings.aiVia[ai] === 'app' ? 'the app on this computer' : 'your browser'} · <a href="#" data-a="ai-via-reset" data-k="${ai}">change</a></div>` : ''}
-          ${AIWAIT && AIWAIT.subj === sel.id ? `<div class="ai-listen">${aiListenHtml()} <a href="#" data-a="ai-steps">show the steps</a></div>` : ''}</form>
+          <div class="row"><button class="btn cta">${ic('spark', 15)} Ask ${esc((AIS.find(x => x[0] === ai) || AIS[2])[1])}</button><span class="small muted">${ai === 'claude-code' ? 'Opens Claude Code in your data folder.' : `The app does it all: it combines your files by type, opens ${esc((AIS.find(x => x[0] === ai) || AIS[2])[1])} in a window, attaches them, sends the request and imports the answer. Sign in the first time only.`}</span></div>
+          ${AIWAIT && AIWAIT.subj === sel.id ? `<div class="ai-listen"><span id="ai-listen-card">${aiListenHtml()}</span> <a href="#" data-a="ai-steps">${AIWAIT.via === 'auto' ? 'show progress' : 'show the steps'}</a></div>` : ''}</form>
         ${ai !== 'claude-code' ? `<form data-form="ai-import" class="grid" style="margin-top:12px"><label class="f">4 · Paste the AI’s answer here<textarea name="json" placeholder="The JSON the AI wrote (with or without the \`\`\`json fences)"></textarea></label>
           <div class="row"><button class="btn pri">Import</button><span class="small muted">Videos are checked on YouTube; nothing you already have is deleted.</span></div></form>` : `<div class="row" style="margin-top:10px"><button class="btn sm" data-a="reload-plan">${ic('refresh', 15)} Reload when Claude has finished</button></div>`}
         ${reqs.length ? `<div class="small" style="margin-top:10px">${reqs.map(r => `<div class="row" style="padding:3px 0"><span class="faint">${new Date(r.at).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><span class="ell" style="flex:1">${esc((AIS.find(x => x[0] === r.ai) || ['', 'AI'])[1])} · ${plural(r.files.length, 'file')}</span><span class="pill">${r.files.length && r.files.every(f => proc.has(f)) ? 'done ✓' : 'waiting'}</span></div>`).join('')}</div>` : ''}
@@ -745,8 +763,8 @@ V.settings = () => {
       <h2 style="margin:8px 0 0">Updates</h2>
       <label class="row"><input type="checkbox" name="autoUpdate" ${s.autoUpdate !== false ? 'checked' : ''}> Install updates automatically <span class="small muted">— downloaded in the background, installed when you close the app</span></label>
       <label class="row"><input type="checkbox" name="updateNotify" ${s.updateNotify !== false ? 'checked' : ''}> Tell me when a new version is available <span class="small muted">— a popup to update now or later</span></label>
-      <div class="row small"><span class="muted" id="upd-status">${updLabel()}</span><span class="sp"></span><button type="button" class="btn sm" data-a="update-check">Check now</button></div>
-      <div class="row"><button class="btn pri">Save</button></div></form>
+      <div class="row small" id="upd-box">${updBox()}</div>
+      <div class="row small"><span class="muted" id="set-saved">Changes are saved automatically</span></div></form>
     <div class="card grid"><h2 style="margin:0">Islamic features</h2>
       <label class="row"><input type="checkbox" data-a="islamic" ${islamicOn() ? 'checked' : ''}> Prayer times, Hijri calendar, Ramaḍān and ʿĪd styling, adhkar and Qur’an reminders</label>
       ${islamicOn() ? `<div class="small muted">${s.location ? `📍 ${esc(s.location.name)} · ${esc(METHODS[s.location.method] || s.location.method)}` : 'No location yet.'} <a href="#" data-go="prayers">Change in Prayers →</a></div>` : ''}</div>

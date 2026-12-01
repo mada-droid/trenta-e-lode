@@ -472,7 +472,9 @@ ipcMain.handle('folder:open', (_e, which) => { const f = path.resolve(hub, which
 
 // ─── Requests for an AI assistant ────────────────────────────────────────
 // Claude Code works directly in the data folder (it reads CLAUDE.md and the files, and edits subject.json).
-// ChatGPT, Gemini and Claude (website or desktop app) get a self-contained prompt. Each request gets its own folder
+// ChatGPT, Gemini and Claude: by default the app does everything (aipilot.js): it combines the files by type,
+// opens the website in its own window, attaches the files, types the request, sends it and imports the answer.
+// By hand (fallback): a self-contained prompt and the files for the website or desktop app. Each request gets its own folder
 // "Requests/<name>/" holding the instructions as a file plus the course files (hard links, so no extra space): the
 // student drags the whole folder content into the chat. The instructions then travel with the files even if the
 // clipboard gets overwritten (copying the files with Ctrl C used to replace the prompt, and the AI got files
@@ -532,6 +534,28 @@ async function openAiApp(k) {
   } catch (err) { logLine('ai app', k, String(err)); return false; }
 }
 const INSTR = '00 - Instructions for the AI.md';
+const PILOT = require('./aipilot.js');
+const pilots = {}, answerWaits = {};
+function startPilot(name, ai, prompt, files) {
+  const send = (ch, d) => { if (win && !win.isDestroyed()) win.webContents.send(ch, d); };
+  if (pilots[name]) pilots[name].stop();
+  pilots[name] = PILOT.run({
+    ai, prompt, files, hidden: !!process.env.TL_PILOT_HIDDEN,
+    onStep: (step, detail) => {
+      send('ai:progress', { name, step, detail });
+      if (step === 'login' || step === 'error') logLine('ai pilot', name, step, detail);
+      if (step === 'closed') delete pilots[name];
+    },
+    // The page imports the answer and says whether it was usable; without a reply in 2 minutes we keep watching.
+    onAnswer: text => new Promise(res => {
+      answerWaits[name] = res; send('ai:answer', { name, text });
+      setTimeout(() => { if (answerWaits[name] === res) { delete answerWaits[name]; res(false); } }, 120e3);
+    }),
+  });
+}
+ipcMain.on('ai:answer-ok', (_e, r) => { const f = r && answerWaits[r.name]; if (f) { delete answerWaits[r.name]; f(!!r.ok); } });
+ipcMain.handle('ai:pilot-show', (_e, name) => { const p = pilots[name]; if (p && !p.win.isDestroyed()) { p.win.show(); p.win.focus(); return true; } return false; });
+ipcMain.handle('ai:pilot-stop', (_e, name) => { const p = pilots[name]; if (p) p.stop(); delete pilots[name]; });
 ipcMain.handle('ai:request', async (_e, r) => {
   const dir = path.join(hub, 'Requests'); fs.mkdirSync(dir, { recursive: true });
   const n = new Date(), stamp = `${n.getFullYear()}${pad(n.getMonth() + 1)}${pad(n.getDate())}-${pad(n.getHours())}${pad(n.getMinutes())}`;
@@ -548,7 +572,7 @@ ipcMain.handle('ai:request', async (_e, r) => {
   ].join('\n');
   const mdFile = path.join(dir, name + '.md');
   fs.writeFileSync(mdFile, md, 'utf8');
-  let prompt, launcher = null, url = null, via = r.via === 'app' ? 'app' : 'web', folder = null;
+  let prompt, launcher = null, url = null, via = ['app', 'auto'].includes(r.via) ? r.via : 'web', folder = null, upload = [];
   const attached = [];
   if (r.ai === 'claude-code') {
     prompt = `Process the request Requests/${name}.md following CLAUDE.md: topics, verified YouTube videos, flashcards, study plan and calendar for the new files`;
@@ -556,21 +580,31 @@ ipcMain.handle('ai:request', async (_e, r) => {
     fs.writeFileSync(launcher, `@echo off\r\ncd /d "${hub}"\r\nclaude "${prompt}"\r\n`, 'utf8');
     shell.openPath(launcher);
   } else {
-    // The files, flattened as "<topic> - <file>", next to the instructions.
     folder = path.join(dir, name); fs.mkdirSync(folder, { recursive: true });
-    const map = [];
+    const items = [];
     for (const rel of r.files) {
       const src = path.resolve(subjDir, rel); if (!src.startsWith(path.resolve(subjDir)) || !fs.existsSync(src)) continue;
-      const flat = safe(rel.replace(/[\\/]+/g, ' - ')) || path.basename(rel), dst = path.join(folder, flat);
-      try { fs.linkSync(src, dst); } catch { try { fs.copyFileSync(src, dst); } catch { continue; } }
-      map.push([flat, rel]); attached.push(flat);
+      items.push({ src, rel });
+    }
+    let lines = [];
+    if (via === 'auto') { // combined by type: every PDF in one PDF, every image in one PDF, every text file in one .txt
+      const b = await PILOT.bundle(items, folder, r.subject);
+      upload = b.files; lines = b.lines; attached.push(...b.files.map(f => path.basename(f)));
+    } else { // by hand: the files, flattened as "<topic> - <file>", next to the instructions
+      for (const { src, rel } of items) {
+        const flat = safe(rel.replace(/[\\/]+/g, ' - ')) || path.basename(rel), dst = path.join(folder, flat);
+        try { fs.linkSync(src, dst); } catch { try { fs.copyFileSync(src, dst); } catch { continue; } }
+        lines.push(`${flat}  →  ${rel}`); attached.push(flat);
+      }
     }
     prompt = [
       `I am a university student using the study app "Trenta e Lode". Please turn my course material for the subject "${r.subject}" into study data for the app.`,
       '',
-      map.length ? 'My course files are attached to this message. Each attached file name stands for this path in the app (use the path on the right in "processed" and in the "f" fields of "resources"):' : 'I have no files for this request: work from my notes below.',
-      ...map.map(([f, rel]) => `- ${f}  →  ${rel}`), '',
-      `If you cannot see the attached files, tell me so in one sentence and wait: do not invent their content. (These instructions are also attached as "${INSTR}".)`, '',
+      !lines.length ? 'I have no files for this request: work from my notes below.'
+        : via === 'auto' ? 'My course files are attached to this message, combined by type. This is what each attachment contains. In "processed" and in the "f" fields of "resources" use the original paths written here, and give page numbers of the original file (not of the combined one):'
+        : 'My course files are attached to this message. Each attached file name stands for this path in the app (use the path on the right in "processed" and in the "f" fields of "resources"):',
+      ...lines.map(l => '- ' + l), '',
+      `If you cannot see the attached files, tell me so in one sentence and wait: do not invent their content.${via === 'auto' ? '' : ` (These instructions are also attached as "${INSTR}".)`}`, '',
       md.split('\n').slice(6).join('\n'),
       'What to do:',
       '1. Read the attached files and derive the topics, what I must know for each one ("know"), and the kind of exam question to expect ("exam").',
@@ -578,17 +612,18 @@ ipcMain.handle('ai:request', async (_e, r) => {
       `3. Build a day-by-day plan from ${isoDay(new Date(Date.now() + 864e5))}${r.exam ? ' until the day before the exam ' + r.exam : ''}: about ${r.dailyGoal} Pomodoros per day across all my subjects (see the busy days), lighter on Sundays, with review and practice days.`,
       '4. Add flashcards for definitions, theorems and formulas (LaTeX between $…$).',
       '5. Put every processed file path (the paths on the right above) in "processed".',
-      'Answer with ONE JSON object only, in a ```json code block, following exactly this format. I will copy your answer back into the app, which reads it automatically.', '', schema,
+      'Answer with ONE JSON object only, in a ```json code block written directly in your reply (not in an artifact, a canvas or a file to download), following exactly this format. The app reads your answer automatically.', '', schema,
     ].join('\n');
     fs.writeFileSync(path.join(folder, INSTR), prompt, 'utf8');
     url = (AI_APPS[r.ai] || AI_APPS.claude).web;
-    if (!process.env.TL_SHOT) { // self-tests do not open apps, websites or folders
+    if (via === 'auto') { if (!process.env.TL_SHOT || process.env.TL_PILOT) startPilot(name, r.ai, prompt, upload); }
+    else if (!process.env.TL_SHOT) { // self-tests do not open apps, websites or folders
       if (via === 'app' && !(await openAiApp(r.ai))) via = 'web';
       if (via === 'web') shell.openExternal(url);
       shell.openPath(folder); // so the files and the instructions can be dragged into the chat
     }
   }
-  clipboard.writeText(prompt);
+  if (via !== 'auto') clipboard.writeText(prompt);
   return { file: mdFile, name, prompt, launcher, url, via, folder, attached: folder ? [INSTR, ...attached] : [] };
 });
 ipcMain.handle('ai:copy', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
@@ -644,6 +679,7 @@ function overlayMenu(w) {
     { label: 'Dynamic notch at the top', type: 'radio', checked: st === 'notch', click: () => setOverlayStyle('notch') },
     { label: 'Bubble on the right edge', type: 'radio', checked: st === 'bubble', click: () => setOverlayStyle('bubble') },
     { label: 'Hide it (minimise to the taskbar)', click: () => setOverlayStyle('off') },
+    ...(st === 'bubble' ? [{ label: 'Move the bubble back to the right edge', click: () => dock.home() }] : []),
     { type: 'separator' }, { label: 'Quit', click: () => app.quit() }]).popup({ window: w });
 }
 ipcMain.on('notch:menu', () => overlayMenu(notch));

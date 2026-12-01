@@ -83,8 +83,10 @@ function parseAiJson(txt) {
   if (a >= 0 && b > a) try { return JSON.parse(txt.slice(a, b + 1)); } catch { /* invalid */ }
   return null;
 }
-async function importAi(sel, raw) {
+const looksLikeAnswer = d => !!d && typeof d === 'object' && !Array.isArray(d) && ['topics', 'plan', 'cards', 'videos'].some(k => d[k] && typeof d[k] === 'object');
+async function importAi(sel, raw, quiet) {
   const data = parseAiJson(raw);
+  if (quiet && !looksLikeAnswer(data)) return false; // automatic mode: some other code block, keep waiting
   if (!data || typeof data !== 'object' || Array.isArray(data)) { toast('That does not look like the JSON the AI was asked for. Copy its whole answer, or the ```json block.'); return false; }
   const clean = {};
   for (const k of ['topics', 'videos', 'cards', 'exams', 'phases', 'sims', 'processed']) if (Array.isArray(data[k])) clean[k] = data[k];
@@ -122,7 +124,6 @@ async function aiWhere(sel, ai, note) {
   sub.aiPending = { sel: sel.id, ai, note };
   const n = esc(aiName(ai));
   const draw = () => {
-    const keep = $('#ai-remember')?.checked;
     const found = AI_FOUND && AI_FOUND[ai];
     modal(`<h2>Where do you use ${n}?</h2>
       <p class="small muted">If the ${n} app is installed on this computer you can use it: you are already signed in there. Otherwise ${n} opens in your browser.</p>
@@ -130,7 +131,7 @@ async function aiWhere(sel, ai, note) {
         <button data-a="ai-go" data-via="app" class="${found ? 'found' : ''}"><span class="big">🖥️</span><b>The ${n} app</b><small>${AI_FOUND === null ? 'Looking for it on this computer…' : found ? 'Installed on this computer ✓' : 'Not found here. If it does not open, your browser is used instead.'}</small></button>
         <button data-a="ai-go" data-via="web"><span class="big">🌐</span><b>In the browser</b><small>${AI_WEB[ai] || ''}</small></button>
       </div>
-      <label class="row small" style="margin-top:12px"><input type="checkbox" id="ai-remember" ${keep ? 'checked' : ''}> Remember my choice (you can change it under the Ask button)</label>`);
+`);
   };
   draw();
   if (AI_FOUND === null) { AI_FOUND = await window.api.aiApps().catch(() => ({})); if (sub.aiPending && $('.ai-where')) draw(); }
@@ -142,12 +143,54 @@ async function askAi(sel, ai, note, via) {
   S.requests.push({ id: uid(), subj: sel.id, ai, via: r.via, at: Date.now(), name: r.name, files });
   save();
   if (ai === 'claude-code') { render(); return toast('Claude Code is opening in your data folder. Press Reload when it has finished.'); }
+  if (r.via === 'auto') {
+    AIWAIT = { subj: sel.id, ai, via: 'auto', name: r.name, n: files.length, att: r.attached.length, note, at: Date.now(), step: 'files', detail: '' };
+    render(); return aiAuto();
+  }
   if (via === 'app' && r.via !== 'app') toast(`The ${aiName(ai)} app was not found: it opened in your browser instead.`);
   AIWAIT = { subj: sel.id, ai, via: r.via, prompt: r.prompt, folder: r.folder, name: r.name, n: r.attached.length, at: Date.now() };
   aiWatch.last = r.prompt;
   render(); aiSteps();
 }
-const aiListenHtml = () => '<span class="ai-dot"></span> Waiting for the AI’s answer: copy it and the plan updates by itself.';
+const aiListenHtml = () => AIWAIT && AIWAIT.via === 'auto' ? `<span class="ai-dot"></span> ${esc(aiAutoLine())}` : '<span class="ai-dot"></span> Waiting for the AI’s answer: copy it and the plan updates by itself.';
+
+// ─── Automatic mode: the app asks the AI by itself (aipilot.js) and reports each step here ───
+const AI_STEPS = [['files', 'Combine your files by type'], ['open', 'Open {n}'], ['attach', 'Attach the files'], ['write', 'Write the request'], ['upload', 'Wait for the upload and send'], ['sent', 'Wait for {n} to answer'], ['import', 'Check the videos and import the answer']];
+function aiAutoLine() {
+  const w = AIWAIT; if (!w) return '';
+  const n = aiName(w.ai);
+  return { files: 'Preparing your files…', open: `Opening ${n}…`, login: `Sign in to ${n} in its window: the app carries on by itself.`, attach: 'Attaching your files…', write: 'Writing the request…', upload: 'Uploading and sending…',
+    sent: `Sent. ${n} is answering: this can take a few minutes.`, import: 'Importing the answer…', done: 'Done ✓ Your plan is updated.', closed: `The ${n} window was closed.`, error: 'Stopped: ' + (w.detail || 'something went wrong') }[w.step] || '';
+}
+function aiAuto() {
+  const w = AIWAIT; if (!w || w.via !== 'auto') return;
+  const n = esc(aiName(w.ai)), order = AI_STEPS.map(x => x[0]), cur = w.step === 'login' ? order.indexOf('open') : w.step === 'done' ? order.length : order.indexOf(w.step);
+  const bad = ['closed', 'error'].includes(w.step);
+  modal(`<div class="ai-auto"><h2>Asking ${n} for you</h2>
+    <p class="small muted">${w.n ? `${plural(w.n, 'file')} went into ${plural(w.att, 'attachment')} (all PDFs in one PDF, all images in one PDF, all text files in one file).` : 'No new files: only your note is sent.'} You can keep studying: everything happens in the ${n} window, and the plan updates by itself.</p>
+    <ol class="ai-run">${AI_STEPS.map(([k, t], i) => `<li class="${i < cur || w.step === 'done' ? 'ok' : i === cur && !bad ? 'now' : ''}">${esc(t.replace('{n}', aiName(w.ai)))}</li>`).join('')}</ol>
+    ${w.step === 'login' ? `<div class="ai-note">🔑 <b>Sign in to ${n}</b> in the window that opened. You only need to do this once: then the app attaches the files and sends the request by itself.</div>` : ''}
+    ${bad ? `<div class="ai-note bad">${esc(aiAutoLine())}</div>` : w.step === 'done' ? `<div class="ai-note ok">${esc(aiAutoLine())}</div>` : w.step === 'login' ? '' : `<div class="ai-listen"><span class="ai-dot"></span> ${esc(aiAutoLine())}</div>`}
+    <div class="row" style="margin-top:12px">${w.step !== 'done' && w.step !== 'closed' ? `<button class="btn sm" data-a="ai-show">Show the ${n} window</button>` : ''}${bad ? `<button class="btn sm pri" data-a="ai-retry">Try again</button>` : ''}
+      ${w.step !== 'done' ? `<a href="#" class="small" data-a="ai-manual">Do it by hand instead</a>` : ''}<span class="sp"></span><button class="btn" data-a="ai-stop">${w.step === 'done' ? 'Close' : 'Hide'}</button></div></div>`);
+}
+const aiAutoOpen = () => !$('#modal').classList.contains('hidden') && !!$('.ai-auto');
+window.api.on('ai:progress', p => {
+  if (!AIWAIT || AIWAIT.name !== p.name) return;
+  AIWAIT.step = p.step; AIWAIT.detail = p.detail || '';
+  if (aiAutoOpen()) aiAuto(); else if (p.step === 'login') { aiAuto(); } else { const l = $('#ai-listen-card'); if (l) l.innerHTML = aiListenHtml(); }
+  if (p.step === 'error') window.api.notify('Trenta e Lode', aiAutoLine());
+});
+window.api.on('ai:answer', async a => {
+  if (!AIWAIT || AIWAIT.name !== a.name) return window.api.aiAnswerOk(a.name, false);
+  const sel = subjDef(AIWAIT.subj);
+  const ok = await importAi(sel, a.text, true).catch(() => false);
+  window.api.aiAnswerOk(a.name, ok);
+  if (ok) {
+    AIWAIT.step = 'done'; if (aiAutoOpen()) aiAuto();
+    window.api.notify('Trenta e Lode', `${sel.name}: ${aiName(AIWAIT.ai)} answered and your plan is updated.`);
+  }
+});
 function aiSteps() {
   const w = AIWAIT; if (!w) return;
   const n = esc(aiName(w.ai)), where = w.via === 'app' ? `The ${n} app` : `${n} (${AI_WEB[w.ai]}) in your browser`;
@@ -166,7 +209,7 @@ function aiSteps() {
 // While a request is open, the clipboard is checked every 1.5 s: an AI answer (JSON with topics, plan, cards or
 // videos, not our own prompt) is imported straight away.
 async function aiWatch() {
-  if (!AIWAIT || aiWatch.busy) return;
+  if (!AIWAIT || AIWAIT.via === 'auto' || aiWatch.busy) return;
   if (Date.now() - AIWAIT.at > 4 * 3600e3) { AIWAIT = null; return; }
   aiWatch.busy = true;
   try {
@@ -326,10 +369,13 @@ document.addEventListener('click', async e => {
       sub.aiPending = null; closeModal(); await askAi(subjDef(p.sel), p.ai, p.note, d.via); break;
     }
     case 'ai-via-reset': e.preventDefault(); delete (S.settings.aiVia || {})[d.k]; save(); render(); toast('Next time you will be asked again: app or browser.'); break;
-    case 'ai-steps': e.preventDefault(); aiSteps(); break;
+    case 'ai-steps': e.preventDefault(); if (AIWAIT && AIWAIT.via === 'auto') aiAuto(); else aiSteps(); break;
+    case 'ai-show': if (AIWAIT?.name && !(await window.api.aiPilotShow(AIWAIT.name))) toast('That window is closed: press Try again.'); break;
+    case 'ai-retry': if (AIWAIT) { const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = null; closeModal(); await askAi(subjDef(w.subj), w.ai, w.note || '', 'auto'); } break;
+    case 'ai-manual': e.preventDefault(); if (AIWAIT) { const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = null; closeModal(); aiWhere(subjDef(w.subj), w.ai, w.note || ''); } break;
     case 'ai-copy': if (AIWAIT) { await window.api.aiCopy(AIWAIT.prompt); toast('Instructions copied: click the chat box and press Ctrl V.'); } break;
     case 'ai-folder': if (AIWAIT?.folder) window.api.aiFolder(AIWAIT.folder); break;
-    case 'ai-stop': closeModal(); if (AIWAIT) toast('Still listening: copy the AI’s answer whenever it is ready.'); break;
+    case 'ai-stop': closeModal(); if (AIWAIT && AIWAIT.via === 'auto') { if (AIWAIT.step === 'done' || AIWAIT.step === 'closed') { AIWAIT = null; render(); } else toast('Still working in the background: the plan updates by itself.'); } else if (AIWAIT) toast('Still listening: copy the AI’s answer whenever it is ready.'); break;
     case 'reload-plan': {
       await loadSubjects(); const id = sub.ms || CUR, r = generatePlan(id); bindSubject(CUR); render();
       toast(r && r.tasks ? `Plan ready for ${subjDef(id).name}: ${plural(r.tasks, 'task')} over ${plural(r.topics, 'topic')}, ${fmtDay(r.from, { day: 'numeric', month: 'short' })} → ${fmtDay(r.to, { day: 'numeric', month: 'short' })}` : 'No files to plan yet: upload some first.'); break;
@@ -341,7 +387,11 @@ document.addEventListener('click', async e => {
       toast('Data folder: ' + h.hub + ' (files in the old folder were not moved)'); if (!$('#onb').classList.contains('hidden')) onbRender(); else render(); break;
     }
     case 'tour': closeModal(); tourStart(); break;
-    case 'update-check': { const el2 = $('#upd-status'); if (el2) el2.textContent = 'Checking…'; UPDST = await window.api.updateCheck(); const t2 = $('#upd-status'); if (t2) t2.textContent = updLabel(); if (UPDST.state === 'uptodate') toast('You have the latest version'); break; }
+    case 'update-check': { const el2 = $('#upd-status'); if (el2) el2.textContent = 'Checking…'; UPDST = await window.api.updateCheck(); updRefresh(); if (UPDST.state === 'uptodate') toast('You have the latest version'); break; }
+    case 'update-install': UPDST = await window.api.updateAct('install'); updRefresh(); if (!UPDST.canInstall) toast('The download page is open in your browser'); break;
+    case 'update-restart': window.api.updateAct('restart'); break;
+    case 'update-notes': window.api.updateAct('notes'); break;
+    case 'update-hide': UPD_HIDE = true; updRefresh(); break;
     case 'tour-next': TI++; tourShow(); break;
     case 'tour-prev': TI = Math.max(0, TI - 1); tourShow(); break;
     case 'tour-end': tourEnd(); break;
@@ -366,6 +416,24 @@ document.addEventListener('input', e => {
   if (a === 'lofi-vol') { S.settings.lofi.vol = +e.target.value; Lofi.volume(+e.target.value); radioCmd('setVolume', [Math.round(+e.target.value * 100)]); save(); }
   if (e.target.id === 'q') showSearch();
 });
+// ─── Settings apply by themselves ────────────────────────────────────────
+// Checkboxes and menus apply at once; typed fields shortly after you stop typing (none: when you leave the field).
+let setT = null;
+function settingsAuto(e) {
+  const el = e.target, f = el && el.closest && el.closest('form[data-form="settings"]');
+  if (!f || !el.name) return;
+  if (e.type === 'input' && (!/^(text|number)$/.test(el.type) || [].includes(el.name))) return;
+  clearTimeout(setT); setT = setTimeout(() => f.requestSubmit(), e.type === 'input' ? 700 : 0);
+}
+document.addEventListener('change', settingsAuto);
+document.addEventListener('input', settingsAuto);
+function settingsSaved() {
+  const ok = $('#set-saved'); if (!ok) return;
+  ok.textContent = "Saved ✓"; ok.classList.add('on'); clearTimeout(ok._t);
+  ok._t = setTimeout(() => { ok.textContent = "Changes are saved automatically"; ok.classList.remove('on'); }, 1600);
+}
+// A number is taken only when it is complete and within the field's limits (not while it is half typed).
+const numOk = (f, k) => { const el = f.elements[k]; return el && el.value !== '' && el.checkValidity(); };
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, fd = Object.fromEntries(new FormData(f)), kind = f.dataset.form;
@@ -402,9 +470,7 @@ document.addEventListener('submit', async e => {
     if (!aiNewFiles(sel).length && !note) return toast('No new files: upload something, or write a note for the AI.');
     const ai = sub.ai || (HAS_CLAUDE ? 'claude-code' : 'chatgpt');
     if (ai === 'claude-code') return askAi(sel, ai, note, 'cli');
-    const via = (S.settings.aiVia || {})[ai];
-    if (via) return askAi(sel, ai, note, via);
-    aiWhere(sel, ai, note);
+    askAi(sel, ai, note, 'auto'); // the app does it all; "Do it by hand instead" is in the progress window
   }
   if (kind === 'ai-import') {
     const sel = subjDef(AIWAIT && f.closest('#modal') ? AIWAIT.subj : (sub.ms || CUR));
@@ -412,13 +478,13 @@ document.addEventListener('submit', async e => {
   }
   if (kind === 'settings') {
     const s = S.settings;
-    for (const k of ['focus', 'short', 'long', 'longEvery', 'dailyGoal', 'newCardsPerDay']) s[k] = +fd[k];
+    for (const k of ['focus', 'short', 'long', 'longEvery', 'dailyGoal', 'newCardsPerDay']) if (numOk(f, k)) s[k] = +fd[k];
     for (const k of ['autoBreak', 'autoFocus', 'sound', 'uiSound', 'sayingReminders', 'autostart', 'autoUpdate', 'updateNotify']) s[k] = !!fd[k];
     s.notchStyle = ['notch', 'bubble', 'off'].includes(fd.notchStyle) ? fd.notchStyle : 'notch'; s.notch = s.notchStyle !== 'off';
     s.name = (fd.name || '').trim(); s.videoLang = (fd.videoLang || 'English').trim() || 'English';
     s.theme = fd.theme; document.body.classList.toggle('light', s.theme === 'light');
     if (!P.running) P.left = modeLen(P.mode);
-    save(); sendPrefs(); toast('Settings saved'); topbar(); render();
+    save(); sendPrefs(); topbar(); if (typeof tick === 'function') tick(); settingsSaved(); // no re-render: the page keeps its scroll and focus
   }
   if (kind === 'passed-add') {
     const name = (fd.name || '').trim(); if (!name) return;
@@ -488,7 +554,13 @@ document.addEventListener('contextmenu', e => {
 });
 document.addEventListener('dblclick', e => { if (document.body.classList.contains('frameless') && e.target.closest('#top') && !e.target.closest('button, input, select, .search, .seg, .drop')) window.api.win('max'); });
 window.api.on('win:state', s => { document.body.classList.toggle('frameless', !!s.frameless); document.body.classList.toggle('maxed', !!s.max); });
-window.api.on('update:status', u => { UPDST = u; const el = $('#upd-status'); if (el) el.textContent = updLabel(); });
+// Keeps the update banner and the Settings box current without re-rendering the whole view.
+function updRefresh() {
+  const box = $('#upd-box'); if (box) box.innerHTML = updBox();
+  const old = $('#upd-banner'), html = updBanner();
+  if (old) { if (html) old.outerHTML = html; else old.remove(); } else if (html) { const v = $('#view'); if (v) v.insertAdjacentHTML('afterbegin', html); }
+}
+window.api.on('update:status', u => { UPDST = u; updRefresh(); });
 window.api.on('popup:history', h => { S.popHist = h; S.unseen = (S.unseen || 0) + 1; topbar(); if (view === 'prayers') render(); });
 window.api.on('content:progress', p => { const t = `${p.step}: ${p.i} / ${p.n}`; ONB.dl = t; const el = $('#dl-prog'); if (el) el.textContent = t; });
 

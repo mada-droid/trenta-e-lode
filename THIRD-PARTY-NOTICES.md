@@ -9,6 +9,7 @@ Trenta e Lode itself is released under the MIT license (see `LICENSE`). It uses 
 | [Electron](https://www.electronjs.org/) | MIT | Desktop runtime. |
 | [KaTeX](https://katex.org/) | MIT | Renders the formulas in flashcards and the formula sheet. |
 | [adhan-js](https://github.com/batoulapps/adhan-js) | MIT | Computes the prayer times offline. |
+| [pdf-lib](https://github.com/Hopding/pdf-lib) | MIT | Combines the course PDFs and images into one PDF for the AI. |
 | [Amiri / Amiri Quran fonts](https://github.com/aliftype/amiri) | SIL Open Font License 1.1 | Arabic text (`src/fonts`). |
 
 ## Downloaded by the app on the student's computer (not included in this repository)

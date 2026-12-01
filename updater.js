@@ -2,7 +2,9 @@
 // • "Install updates automatically": a newer version is downloaded in the background and installed
 //   when the app closes (installer builds; the portable .exe cannot update itself, so it gets a link).
 // • "Tell me when a new version is available": a popup offers to update now (or says the update is
-//   ready and offers to restart). Without internet the check fails silently and is retried later.
+//   ready and offers to restart). It comes back every time the app is opened until the user updates.
+// • Settings and a banner at the top of the app always offer the update too, so a missed popup is
+//   never a dead end. Without internet the check fails silently and is retried a few minutes later.
 const { app, net, shell } = require('electron');
 
 module.exports = function createUpdater({ getPrefs, showPopup, send, repo }) {
@@ -16,7 +18,8 @@ module.exports = function createUpdater({ getPrefs, showPopup, send, repo }) {
   const push = () => send('update:status', { ...st });
   const newer = (a, b) => { const x = String(a).split('.').map(n => parseInt(n, 10) || 0), y = String(b).split('.').map(n => parseInt(n, 10) || 0); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
   const plain = md => String(md || '').replace(/```[\s\S]*?```/g, '').replace(/[#*_`>]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 260);
-  const notified = {}; // version → day, so the popup comes back at most once a day
+  const notified = {}; // version → day: while the app stays open the popup comes back once a day (and at every launch)
+  let retry = null;
 
   if (au) {
     au.autoDownload = false; au.autoInstallOnAppQuit = true; au.logger = null;
@@ -36,9 +39,9 @@ module.exports = function createUpdater({ getPrefs, showPopup, send, repo }) {
   }
   async function check(manual = false) {
     const p = getPrefs();
-    if (!manual && p.autoUpdate === false && p.updateNotify === false) return { ...st };
     if (!manual && !app.isPackaged && !process.env.TL_FAKE_VERSION) return { ...st }; // not from a source checkout
-    if (st.state === 'downloading' || st.state === 'ready') return { ...st };
+    if (st.state === 'downloading') return { ...st };
+    if (st.state === 'ready') { if (manual) showPopup({ type: 'update', kind: 'ready', name: `Trenta e Lode ${st.latest}`, version: st.latest, current, notes: st.notes }); return { ...st }; }
     st.state = 'checking'; push();
     try {
       const r = await latestRelease();
@@ -51,7 +54,7 @@ module.exports = function createUpdater({ getPrefs, showPopup, send, repo }) {
         notified[r.version] = day;
         showPopup({ type: 'update', kind: 'available', name: `Trenta e Lode ${r.version}`, version: r.version, current, notes: r.notes, canInstall: canInstall() });
       }
-    } catch (e) { st.state = 'offline'; st.error = String((e && e.message) || e).slice(0, 200); push(); }
+    } catch (e) { clearTimeout(retry); retry = setTimeout(() => check(false), 5 * 60e3); st.state = 'offline'; st.error = String((e && e.message) || e).slice(0, 200); push(); }
     return { ...st };
   }
   function download() {
@@ -65,6 +68,6 @@ module.exports = function createUpdater({ getPrefs, showPopup, send, repo }) {
     else if (a === 'notes') shell.openExternal(st.url || `${repo}/releases`);
     return { ...st };
   }
-  function start() { setTimeout(() => check(false), 20000); setInterval(() => check(false), 4 * 3600 * 1000); }
+  function start() { setTimeout(() => check(false), 6000); setInterval(() => check(false), 4 * 3600 * 1000); }
   return { check, act, start, status: () => ({ ...st }) };
 };
