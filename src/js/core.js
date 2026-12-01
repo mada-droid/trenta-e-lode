@@ -30,7 +30,7 @@ const TOPIC_COLORS = ['#8cc0a0', '#e3bc6a', '#d98b66', '#7ea6d8', '#b392d6', '#6
 const SUBJ_COLORS = ['#7c8cff', '#e3a23c', '#3fae8c', '#d9534f', '#a45bd1', '#45b5c4', '#e58fa8', '#8bb03a', '#c9744f', '#5b8def'];
 
 // ─── Subjects (created by the student) ───────────────────────────────────
-const SUBKEYS = ['plan', 'moved', 'extra', 'cards', 'cardLog', 'mastery', 'know', 'sims', 'videos', 'outcome', 'exams', 'crossed'];
+const SUBKEYS = ['plan', 'moved', 'extra', 'cards', 'cardLog', 'mastery', 'know', 'sims', 'videos', 'outcome', 'exams', 'crossed', 'follow'];
 const NOSUBJ = { id: '', name: 'No subject yet', code: '', color: '#8cc0a0', folder: '', exam: '', start: '' };
 let CUR = '', SUBJ = null, topicById = {}, SDATA = {}, TASKIDX = {};
 let OFFL = { prayer: null, adhkar: [], verses: [], hub: '', hubUrl: '' };
@@ -59,7 +59,9 @@ function buildSubject(id) {
   const exams = [...(ext.exams || [])];
   if (def.exam && !exams.some(e => e.date === def.exam)) exams.unshift({ id: 'main', t: 'Exam', date: def.exam, oral: '' });
   return { def, dir: sd.dir, files: sd.files || {}, processed: ext.processed || [], topics, plan, res, auto,
-    phases: ext.phases || [], exams, videos: ext.videos || [], cards: ext.cards || [], sims: ext.sims || [] };
+    phases: ext.phases || [], exams, videos: ext.videos || [], cards: ext.cards || [], sims: ext.sims || [],
+    // Follow-up questions on each video, written by the AI: [videoId, question, answer, [wrong options]].
+    followups: (ext.followups || []).filter(f => Array.isArray(f) && f[0] && f[1]).map(f => ({ vid: f[0], q: String(f[1]), a: String(f[2] || ''), opts: Array.isArray(f[3]) && f[3].length ? f[3].map(String) : null, key: f[0] + '|' + hashStr(f[1]) })) };
 }
 function subjState(id, exams) {
   const s = (S.sub[id] ||= {});
@@ -71,7 +73,7 @@ function subjState(id, exams) {
 }
 function bindSubject(id) {
   CUR = subjDef(id).id; SUBJ = buildSubject(CUR);
-  Object.assign(window, { TOPICS: SUBJ.topics, PLAN: SUBJ.plan, PHASES: SUBJ.phases, EXAMS: SUBJ.exams, VIDEOS: SUBJ.videos, CARDS: SUBJ.cards, SIMS: SUBJ.sims, RES: SUBJ.res });
+  Object.assign(window, { TOPICS: SUBJ.topics, PLAN: SUBJ.plan, PHASES: SUBJ.phases, EXAMS: SUBJ.exams, VIDEOS: SUBJ.videos, CARDS: SUBJ.cards, SIMS: SUBJ.sims, RES: SUBJ.res, FOLLOW: SUBJ.followups });
   topicById = Object.fromEntries(TOPICS.map(t => [t.id, t]));
   TASKIDX = {}; for (const [d, v] of Object.entries(PLAN)) v.tasks.forEach((t, i) => { TASKIDX[t[6] || d + '#' + i] = { date: d, t }; });
   const st = CUR ? subjState(CUR, SUBJ.exams) : Object.fromEntries(SUBKEYS.map(k => [k, k === 'sims' || k === 'exams' ? [] : {}]));
@@ -81,6 +83,7 @@ function bindSubject(id) {
 }
 async function loadSubjects() {
   try { SDATA = await window.api.subjects(subjects().map(s => s.folder)); } catch (e) { console.warn(e); SDATA = {}; }
+  if (typeof syncNoteReplies === 'function' && S.requests) syncNoteReplies();
 }
 const isEmptySubject = () => !TOPICS.length && !Object.keys(PLAN).length;
 function noData(what) {
@@ -285,6 +288,7 @@ function grade(i, q) { // q: 0 again · 1 hard · 2 good · 3 easy
   const had = dueCards().length;
   const s = { ...cardState(i) };
   if (!S.cards[i]) S.cardLog[i] = today();
+  s.last = q; if (q === 0) s.lapses = (s.lapses || 0) + 1; // "Needs repetition" in the Mistakes log: cards last marked Again or Hard
   if (q === 0) { s.reps = 0; s.int = 0; s.ef = Math.max(1.3, s.ef - 0.2); s.due = today(); }
   else {
     s.reps++;

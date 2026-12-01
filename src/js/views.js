@@ -4,7 +4,7 @@
 // ─── Navigation ──────────────────────────────────────────────────────────
 const VIEWS = () => [
   ['Study', [['today', 'Today'], ['plan', 'Study plan'], ['todo', 'To-do'], ['done', 'Completed'], ['pomodoro', 'Pomodoro']]],
-  ['Subject', [['topics', 'Topics'], ['videos', 'Videos'], ['review', 'Flashcards'], ['mocks', 'Mock exams'], ['mistakes', 'Mistakes log'], ['formulas', 'Formula sheet']]],
+  ['Subject', [['topics', 'Topics'], ['videos', 'Videos'], ['review', 'Flashcards'], ['mocks', 'Mock exams'], ['mistakes', 'Mistakes log'], ['formulas', 'Formula sheet'], ['ainotes', 'AI notes']]],
   ['You', [['stats', 'Statistics'], ...(islamicOn() ? [['prayers', 'Prayers']] : []), ['materials', 'Materials'], ['radio', 'World radio']]],
 ];
 const VIEW_TITLE = () => Object.fromEntries([...VIEWS().flatMap(g => g[1]), ['settings', 'Settings']]);
@@ -15,7 +15,7 @@ function menu() {
   const od = overdue().length, due = dueCards().length, d = SUBJ.def;
   const b = id => id === 'today' && od ? `<span class="badge">${od}</span>` : id === 'review' && due ? `<span class="badge acc">${due}</span>` : id === 'prayers' && HOL ? `<span class="badge gold">☪</span>` : '';
   $('#subj').innerHTML = hasSubjects() ? `<button class="subj-btn" data-a="subj-menu"><span class="sw" style="background:${d.color}">${esc(d.name.slice(0, 2))}</span><span class="nm"><b>${esc(short(d))}</b><small>${esc(d.code ? d.code + ' · ' : '')}${d.exam ? (d.exam >= today() ? 'exam ' + fmtDay(d.exam, { day: 'numeric', month: 'short' }) : 'exam done') : 'no exam date'}</small></span>${ic('chevron', 16)}</button>
-    <div class="subj-list ${sub_menu ? 'on' : ''}">${subjects().map(s => `<div class="subj-li"><button class="${s.id === CUR ? 'on' : ''}" data-a="subj-pick" data-id="${s.id}"><span class="dot" style="background:${s.color}"></span><span><b>${esc(s.name)}</b><small>${esc(s.code || '')}${s.exam ? (s.code ? ' · ' : '') + 'exam ' + fmtDay(s.exam, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></span></button><button class="subj-ed" data-a="subj-edit" data-id="${s.id}" title="Edit or delete ${esc(s.name)}">${ic('edit', 15)}</button></div>`).join('')}
+    <div class="subj-list ${sub_menu ? 'on' : ''}">${subjects().map(s => `<div class="subj-li"><button class="${s.id === CUR ? 'on' : ''}" data-a="subj-pick" data-id="${s.id}"><span class="dot" style="background:${s.color}"></span><span><b>${esc(s.name)}</b><small>${esc(s.code || '')}${s.exam ? (s.code ? ' · ' : '') + 'exam ' + fmtDay(s.exam, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></span></button><button class="subj-ed" data-a="subj-edit" data-id="${s.id}" title="Edit ${esc(s.name)}">${ic('edit', 15)}</button><button class="subj-ed del" data-a="subj-del" data-id="${s.id}" title="Delete ${esc(s.name)}">${ic('trash', 15)}</button></div>`).join('')}
       <button data-a="subj-add" class="add"><span class="dot" style="background:transparent;border:1.5px dashed currentColor"></span><span><b>+ Add a subject</b></span></button></div>`
     : `<button class="subj-btn" data-a="subj-add"><span class="sw" style="background:var(--accent)">+</span><span class="nm"><b>Add a subject</b><small>to start planning</small></span></button>`;
   $('#menu').innerHTML = VIEWS().map(([g, items]) => `<div class="grp">${g}</div>` + items.map(([id, t]) => `<button class="${view === id ? 'on' : ''}" data-go="${id}" data-nav="${id}"><span class="ic">${ic(id, 19)}</span><span class="lb">${t}</span>${b(id)}</button>`).join('')).join('')
@@ -468,7 +468,7 @@ V.videos = () => {
       <div class="yt"><iframe id="ytp" src="https://www.youtube-nocookie.com/embed/${yid}?rel=0&modestbranding=1&enablejsapi=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
       <div class="row" style="margin-top:12px"><div style="min-width:0"><h2 style="margin:0">${esc(ytitle)}</h2><div class="small muted">${esc(ych || '')}${ylen ? ' · ' + esc(ylen) : ''} · for: <b>${esc(v.t)}</b> (${esc(topicById[v.topic]?.t || '')})</div></div><span class="sp"></span>
         <button class="btn sm ghost" data-a="yt-ext" data-y="${yid}" title="Open on YouTube in the browser">↗ YouTube</button>
-        <button class="btn sm ${st.watched ? '' : 'pri'}" data-a="vid-watched" data-id="${v.id}">${st.watched ? '✓ Watched' : 'Mark as watched'}</button></div>
+        <button class="btn sm ${st.watched ? '' : 'pri'}" data-a="vid-watched" data-id="${v.id}">${st.watched ? '✓ Watched' : 'Mark as watched'}</button>${(() => { const n = FOLLOW.filter(f => f.vid === v.id).length; return n ? `<button class="btn sm ghost" data-go="mistakes" data-a="follow-go" title="Questions on this video">❓ ${plural(n, 'follow-up question')}</button>` : ''; })()}</div>
       ${alts}
       <h3 style="margin-top:16px">Your notes</h3>
       <form class="row" data-form="vid-note" data-id="${v.id}" data-y="${yid}"><input type="text" name="text" placeholder="Write a note (the video minute is saved too)" style="flex:1"><button class="btn sm">Save</button></form>
@@ -508,33 +508,21 @@ V.review = () => {
 
 V.mocks = () => {
   if (sub.run) return simRun();
-  if (!SIMS.length) return `<h1>Mock exams</h1><p class="sub">${esc(SUBJ.def.name)}</p>` + noData('Mock exams come from past papers: upload them in Materials and ask an AI to turn them into timed mocks.');
+  const quick = Object.entries(QUICK).filter(([, q]) => q.can());
+  if (!SIMS.length && !quick.length) return `<h1>Mock exams</h1><p class="sub">${esc(SUBJ.def.name)}</p>` + noData('Mock exams come from your material: ask an AI in Materials and it writes timed mocks with questions you answer here. Quick quizzes appear as soon as you have flashcards.');
   const hist = S.sims.slice().reverse();
-  return `<h1>Mock exams</h1><p class="sub">Exam conditions: timed, no notes, then honest self-grading with the solutions. During a mock exam the adhkar and verse reminders are paused (prayers are not).</p>
-  <div class="grid g4">${SIMS.map(s => { const best = Math.max(-1, ...S.sims.filter(h => h.sim === s.id).map(h => h.total)); const max = s.parts.reduce((a, p) => a + p[1], 0); return `<div class="card sim-card"><b>${esc(s.t)}</b><div class="small muted">${s.minutes} min · ${plural(s.parts.length, 'exercise')} · ${max} points</div>
-    <div style="margin:10px 0" class="small">${best >= 0 ? `Best: <b>${best}/${max}</b>` : '<span class="faint">Not taken yet</span>'}</div>
-    <button class="btn pri sm" data-a="sim-start" data-id="${s.id}">Start</button></div>`; }).join('')}</div>
-  <div class="card" style="margin-top:16px"><h2>History</h2>${hist.length ? `<table style="width:100%;border-collapse:collapse" class="small">${hist.map(h => { const s = SIMS.find(x => x.id === h.sim); return `<tr style="border-bottom:1px solid var(--line)"><td style="padding:6px 0">${fmtDay(h.date)}</td><td>${esc(s?.t)}</td><td>${h.scores.map((v, i) => `Ex${i + 1}: ${v}`).join(' · ')}</td><td><b>${h.total}/${h.max}</b></td><td class="muted">${h.minutes} min</td></tr>`; }).join('')}</table>` : '<div class="muted small">No mock exams yet.</div>'}</div>`;
+  const card = (id, t, sub2, max) => { const best = Math.max(-1, ...S.sims.filter(h => h.sim === id).map(h => h.max ? h.total / h.max : -1)); return `<div class="card sim-card"><b>${esc(t)}</b><div class="small muted">${sub2}</div>
+    <div style="margin:10px 0" class="small">${best >= 0 ? `Best: <b>${Math.round(best * 100)}%</b>` : '<span class="faint">Not taken yet</span>'}</div>
+    <button class="btn pri sm" data-a="sim-start" data-id="${id}">Start</button></div>`; };
+  return `<h1>Mock exams</h1><p class="sub">Exam conditions: timed, no notes. Choose or write your answers; when you hand in, the app checks them and every mistake goes to your Mistakes log. During a mock exam the adhkar and verse reminders are paused (prayers are not).</p>
+  <div class="grid g4">${SIMS.map(raw => { const s = simNorm(raw), max = s.qs.reduce((a, q) => a + q.points, 0); return card(s.id, s.t, `${s.minutes} min · ${plural(s.qs.length, 'question')} · ${max} points`); }).join('')}
+    ${quick.map(([id, q]) => card(id, q.t, `${q.minutes} min · ${plural(q.n(), 'question')} · checked by the app`)).join('')}</div>
+  <div class="card" style="margin-top:16px"><h2>History</h2>${hist.length ? `<table style="width:100%;border-collapse:collapse" class="small">${hist.map(h => { const t = h.t || SIMS.find(x => x.id === h.sim)?.t || 'Mock exam'; return `<tr style="border-bottom:1px solid var(--line)"><td style="padding:6px 0">${fmtDay(h.date)}</td><td>${esc(t)}</td><td>${h.n ? `${h.right} of ${h.n} right` : h.scores.map((v, i) => `Ex${i + 1}: ${v}`).join(' · ')}</td><td><b>${h.total}/${h.max}</b></td><td class="muted">${h.minutes} min</td></tr>`; }).join('')}</table>` : '<div class="muted small">No mock exams yet.</div>'}</div>`;
 };
 let simT = null;
-function simRun() {
-  const r = sub.run, s = SIMS.find(x => x.id === r.id);
-  const left = Math.max(0, r.end - Date.now());
-  if (r.phase === 'grade') {
-    return `<h1>${esc(s.t)} · grading</h1><p class="sub">Time used: ${Math.round(r.used)} min. Compare with the solutions and give yourself points honestly: an unjustified step is worth less.</p>
-    ${s.sol ? `<button class="btn" data-pdf="${s.sol}">📄 Open the solutions</button>` : ''}
-    <form data-form="sim-grade" class="grid" style="margin-top:14px">${s.parts.map((p, i) => `<div class="card"><div class="row"><b>${esc(p[0])}</b><span class="sp"></span><label class="row small">Points <input type="number" name="s${i}" min="0" max="${p[1]}" step="0.5" value="0" style="width:80px"> / ${p[1]}</label></div>
-      ${p[2] ? `<div class="statement">${md(p[2])}</div>${p[3] ? `<details><summary class="small" style="cursor:pointer">Show the solution</summary><div class="sol">${md(p[3])}</div></details>` : ''}` : ''}</div>`).join('')}
-      <div class="row"><button class="btn pri">Save the result</button><button type="button" class="btn ghost" data-a="sim-cancel">Cancel</button></div></form>`;
-  }
-  return `<div class="row"><h1>${esc(s.t)}</h1><span class="sp"></span><div class="big" id="sim-clock" style="color:${left < 600000 ? 'var(--bad)' : 'inherit'}">${clock(left)}</div></div>
-  <p class="sub">Write full solutions and justify every step. No notes, no calculator.</p>
-  ${s.pdf ? `<button class="btn pri" data-pdf="${s.pdf}">📄 Open the exam paper</button>` : s.parts.map(p => `<div class="card" style="margin-bottom:12px"><b>${esc(p[0])}</b> <span class="muted">[${p[1]} points]</span><div class="statement">${md(p[2] || '')}</div></div>`).join('')}
-  <div class="row" style="margin-top:16px"><button class="btn pri" data-a="sim-end">Hand in</button><button class="btn ghost" data-a="sim-cancel">Cancel the mock</button></div>`;
-}
 AFTER.mocks = () => {
   clearInterval(simT);
-  if (sub.run && sub.run.phase !== 'grade') simT = setInterval(() => {
+  if (sub.run && !sub.run.phase) simT = setInterval(() => {
     const el = $('#sim-clock'); if (!el || view !== 'mocks') return clearInterval(simT);
     const left = Math.max(0, sub.run.end - Date.now()); el.textContent = clock(left); if (left < 600000) el.style.color = 'var(--bad)';
     if (left === 0 && !sub.run.warned) { sub.run.warned = true; window.api.notify('Time is up', 'Hand in the mock exam.'); chime(true); }
@@ -549,10 +537,11 @@ V.mistakes = () => {
   const byCause = CAUSES.map(c => [c, mine.filter(e => e.cause === c).length]);
   return `<h1>Mistakes log</h1><p class="sub">Every mistake costs points in the exam until it becomes a <b>rule</b>. Write down what went wrong, why, and the rule that prevents it next time.</p>
   <div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);align-items:start">
-    <div><div class="tabs">${[['open', 'To redo'], ['solved', 'Solved'], ['all', 'All']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-a="err-filter" data-f="${k}">${l}</button>`).join('')}<span class="sp"></span><button class="btn sm pri" data-a="err-new">+ New mistake</button></div>
-    <div class="card">${list.length ? list.map(e => { const t = topicById[e.topic]; return `<div class="task ${e.resolved ? 'done' : ''}"><button class="chk" data-a="err-toggle" data-id="${e.id}" title="Solved: I redid it correctly"></button>
+    <div><div class="tabs">${[['open', 'To redo'], ['rep', `Needs repetition${repCards().length + followDue(false).length ? ` · ${repCards().length + followDue(false).length}` : ''}`], ['solved', 'Solved'], ['all', 'All']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-a="err-filter" data-f="${k}">${l}</button>`).join('')}<span class="sp"></span><button class="btn sm pri" data-a="err-new">+ New mistake</button></div>
+    ${f === 'rep' ? repView() : `<div class="card">${list.length ? list.map(e => { const t = topicById[e.topic]; return `<div class="task ${e.resolved ? 'done' : ''}"><button class="chk" data-a="err-toggle" data-id="${e.id}" title="Solved: I redid it correctly"></button>
       <div class="body"><div class="ttl">${esc(e.what)}</div><div class="meta"><span class="pill">${fmtDay(e.date)}</span>${t ? `<span class="pill"><span class="dot" style="background:${t.color}"></span>${esc(t.t)}</span>` : ''}<span class="pill">${esc(e.cause)}</span>${e.src ? `<span class="pill">${esc(e.src)}</span>` : ''}</div>
-      ${e.rule ? `<div class="sol small">Rule: ${esc(e.rule)}</div>` : ''}</div><div class="acts"><button class="btn sm ghost danger" data-a="err-del" data-id="${e.id}">✕</button></div></div>`; }).join('') : '<div class="empty">No mistakes in this view.</div>'}</div></div>
+      ${e.given ? `<div class="small" style="margin-top:4px"><span class="muted">Your answer:</span> ${esc(e.given)} · <span class="muted">Correct:</span> ${esc(e.correct || '')}</div>` : ''}
+      ${e.rule ? `<div class="sol small">${e.mock ? '' : 'Rule: '}${md(e.rule)}</div>` : ''}</div><div class="acts"><button class="btn sm ghost danger" data-a="err-del" data-id="${e.id}">✕</button></div></div>`; }).join('') : '<div class="empty">No mistakes in this view.</div>'}</div>`}</div>
     <div class="card"><h2>Why you make mistakes</h2>${byCause.map(([c, n]) => `<div class="row small" style="padding:4px 0"><span style="width:90px">${c}</span><div class="bar" style="flex:1"><i style="width:${mine.length ? n / mine.length * 100 : 0}%"></i></div><span class="faint">${n}</span></div>`).join('')}
       <p class="small muted" style="margin-top:12px">Many <b>calculation</b> mistakes? Slow down and check every line. <b>Theory</b>? Flashcards and lecture notes. <b>Method</b>? Rewatch the video and the worked examples of that topic.</p></div>
   </div>`;
@@ -601,7 +590,7 @@ V.stats = () => {
     <div class="card"><h2>Time per subject</h2>${bySubj.length ? bySubj.map(([s, m]) => `<div class="row small" style="padding:4px 0"><span style="width:190px" class="ell"><span class="dot" style="background:${s.color}"></span> ${esc(short(s))}</span><div class="bar" style="flex:1"><i style="width:${m / smax * 100}%;background:${s.color}"></i></div><span class="faint" style="width:60px;text-align:right">${fmtMin(m)}</span></div>`).join('') : '<div class="muted small">No subjects yet.</div>'}</div>
     <div class="card"><h2>Time per topic</h2>${byTopic.length ? byTopic.map(([x, m]) => `<div class="row small" style="padding:3px 0"><span style="width:190px" class="ell">${esc(x.t)}</span><div class="bar" style="flex:1"><i style="width:${m / tmax * 100}%;background:${x.color}"></i></div><span class="faint" style="width:60px;text-align:right">${fmtMin(m)}</span></div>`).join('') : '<div class="muted small">Link your Pomodoros to tasks to see the split.</div>'}</div>
     <div class="card"><h2>Mastery per topic</h2>${TOPICS.map(x => { const p = topicProgress(x.id).all; return `<div class="row small" style="padding:2px 0"><span style="width:190px" class="ell">${esc(x.t)}</span><div class="bar" style="flex:1"><i style="width:${p * 100}%;background:${x.color}"></i></div><span class="faint" style="width:40px;text-align:right">${Math.round(p * 100)}%</span></div>`; }).join('') || '<div class="muted small">—</div>'}</div>
-    <div class="card"><h2>Mock exams</h2>${sims.length ? sims.map(h => `<div class="row small" style="padding:3px 0"><span style="width:160px">${esc(SIMS.find(s => s.id === h.sim)?.t)}</span><div class="bar" style="flex:1"><i style="width:${h.total / h.max * 100}%;background:${h.total / h.max >= .85 ? 'var(--ok)' : h.total / h.max >= .6 ? 'var(--warn)' : 'var(--bad)'}"></i></div><b style="width:60px;text-align:right">${h.total}/${h.max}</b></div>`).join('') : '<div class="muted small">No mock exams yet.</div>'}</div>
+    <div class="card"><h2>Mock exams</h2>${sims.length ? sims.map(h => `<div class="row small" style="padding:3px 0"><span style="width:160px" class="ell">${esc(h.t || SIMS.find(s => s.id === h.sim)?.t || 'Mock exam')}</span><div class="bar" style="flex:1"><i style="width:${h.total / h.max * 100}%;background:${h.total / h.max >= .85 ? 'var(--ok)' : h.total / h.max >= .6 ? 'var(--warn)' : 'var(--bad)'}"></i></div><b style="width:60px;text-align:right">${h.total}/${h.max}</b></div>`).join('') : '<div class="muted small">No mock exams yet.</div>'}</div>
   </div>`;
 };
 
