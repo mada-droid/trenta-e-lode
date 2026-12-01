@@ -644,6 +644,7 @@ function overlayMenu(w) {
     { label: 'Dynamic notch at the top', type: 'radio', checked: st === 'notch', click: () => setOverlayStyle('notch') },
     { label: 'Bubble on the right edge', type: 'radio', checked: st === 'bubble', click: () => setOverlayStyle('bubble') },
     { label: 'Hide it (minimise to the taskbar)', click: () => setOverlayStyle('off') },
+    ...(st === 'bubble' ? [{ label: 'Move the bubble back to the right edge', click: () => dock.home() }] : []),
     { type: 'separator' }, { label: 'Quit', click: () => app.quit() }]).popup({ window: w });
 }
 ipcMain.on('notch:menu', () => overlayMenu(notch));

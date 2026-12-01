@@ -555,3 +555,6 @@ body.nav-mini .subj-list { right: auto; width: 300px; }
 .upd-banner .upd-ic { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-ink, #fff); font-size: 14px; flex: none; }
 .upd-banner .sp { flex: 1; }
 .upd-banner .x { border: 0; background: none; color: var(--muted); font-size: 18px; cursor: pointer; padding: 0 6px; line-height: 1; }
+
+/* Settings save by themselves: the hint flashes "Saved" */
+#set-saved { transition: color .2s; } #set-saved.on { color: var(--ok, #5fae7a); font-weight: 600; }

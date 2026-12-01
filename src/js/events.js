@@ -370,6 +370,24 @@ document.addEventListener('input', e => {
   if (a === 'lofi-vol') { S.settings.lofi.vol = +e.target.value; Lofi.volume(+e.target.value); radioCmd('setVolume', [Math.round(+e.target.value * 100)]); save(); }
   if (e.target.id === 'q') showSearch();
 });
+// ─── Settings apply by themselves ────────────────────────────────────────
+// Checkboxes and menus apply at once; typed fields shortly after you stop typing (none: when you leave the field).
+let setT = null;
+function settingsAuto(e) {
+  const el = e.target, f = el && el.closest && el.closest('form[data-form="settings"]');
+  if (!f || !el.name) return;
+  if (e.type === 'input' && (!/^(text|number)$/.test(el.type) || [].includes(el.name))) return;
+  clearTimeout(setT); setT = setTimeout(() => f.requestSubmit(), e.type === 'input' ? 700 : 0);
+}
+document.addEventListener('change', settingsAuto);
+document.addEventListener('input', settingsAuto);
+function settingsSaved() {
+  const ok = $('#set-saved'); if (!ok) return;
+  ok.textContent = "Saved ✓"; ok.classList.add('on'); clearTimeout(ok._t);
+  ok._t = setTimeout(() => { ok.textContent = "Changes are saved automatically"; ok.classList.remove('on'); }, 1600);
+}
+// A number is taken only when it is complete and within the field's limits (not while it is half typed).
+const numOk = (f, k) => { const el = f.elements[k]; return el && el.value !== '' && el.checkValidity(); };
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, fd = Object.fromEntries(new FormData(f)), kind = f.dataset.form;
@@ -416,13 +434,13 @@ document.addEventListener('submit', async e => {
   }
   if (kind === 'settings') {
     const s = S.settings;
-    for (const k of ['focus', 'short', 'long', 'longEvery', 'dailyGoal', 'newCardsPerDay']) s[k] = +fd[k];
+    for (const k of ['focus', 'short', 'long', 'longEvery', 'dailyGoal', 'newCardsPerDay']) if (numOk(f, k)) s[k] = +fd[k];
     for (const k of ['autoBreak', 'autoFocus', 'sound', 'uiSound', 'sayingReminders', 'autostart', 'autoUpdate', 'updateNotify']) s[k] = !!fd[k];
     s.notchStyle = ['notch', 'bubble', 'off'].includes(fd.notchStyle) ? fd.notchStyle : 'notch'; s.notch = s.notchStyle !== 'off';
     s.name = (fd.name || '').trim(); s.videoLang = (fd.videoLang || 'English').trim() || 'English';
     s.theme = fd.theme; document.body.classList.toggle('light', s.theme === 'light');
     if (!P.running) P.left = modeLen(P.mode);
-    save(); sendPrefs(); toast('Settings saved'); topbar(); render();
+    save(); sendPrefs(); topbar(); if (typeof tick === 'function') tick(); settingsSaved(); // no re-render: the page keeps its scroll and focus
   }
   if (kind === 'passed-add') {
     const name = (fd.name || '').trim(); if (!name) return;

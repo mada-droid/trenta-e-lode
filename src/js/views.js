@@ -765,7 +765,7 @@ V.settings = () => {
       <label class="row"><input type="checkbox" name="autoUpdate" ${s.autoUpdate !== false ? 'checked' : ''}> Install updates automatically <span class="small muted">— downloaded in the background, installed when you close the app</span></label>
       <label class="row"><input type="checkbox" name="updateNotify" ${s.updateNotify !== false ? 'checked' : ''}> Tell me when a new version is available <span class="small muted">— a popup to update now or later</span></label>
       <div class="row small" id="upd-box">${updBox()}</div>
-      <div class="row"><button class="btn pri">Save</button></div></form>
+      <div class="row small"><span class="muted" id="set-saved">Changes are saved automatically</span></div></form>
     <div class="card grid"><h2 style="margin:0">Islamic features</h2>
       <label class="row"><input type="checkbox" data-a="islamic" ${islamicOn() ? 'checked' : ''}> Prayer times, Hijri calendar, Ramaḍān and ʿĪd styling, adhkar and Qur’an reminders</label>
       ${islamicOn() ? `<div class="small muted">${s.location ? `📍 ${esc(s.location.name)} · ${esc(METHODS[s.location.method] || s.location.method)}` : 'No location yet.'} <a href="#" data-go="prayers">Change in Prayers →</a></div>` : ''}</div>
