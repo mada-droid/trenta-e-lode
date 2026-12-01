@@ -534,3 +534,18 @@ body.nav-mini .subj-list { right: auto; width: 300px; }
 .onb-add[data-form=passed-add] { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, .8fr) auto; }
 .onb-add > * { min-width: 0; }
 .card.grid:not(.g2):not(.g3):not(.g4) { grid-template-columns: minmax(0, 1fr); } /* long paths/names never widen a card */
+
+/* Ask an AI: app or browser, the 3-step guide */
+.ai-where { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.ai-where button { text-align: left; padding: 14px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; display: grid; gap: 4px; font: inherit; transition: border-color .15s, transform .15s; }
+.ai-where button:hover { border-color: var(--accent); transform: translateY(-1px); }
+.ai-where button.found { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+.ai-where button .big { font-size: 24px; line-height: 1; }
+.ai-where button small { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+.ai-steps { margin: 10px 0 14px; padding-left: 20px; display: grid; gap: 14px; line-height: 1.55; }
+.ai-steps li > .row { margin-top: 6px; flex-wrap: wrap; }
+.ai-steps kbd { font: 600 11px/1 inherit; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2, var(--panel)); }
+.ai-steps details { margin-top: 6px; } .ai-steps summary { cursor: pointer; color: var(--muted); }
+.ai-listen { margin-top: 8px; padding: 8px 12px; border-radius: 12px; font-size: 12.5px; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ai-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: aiDot 1.4s ease-in-out infinite; flex: none; }
+@keyframes aiDot { 50% { opacity: .25; transform: scale(.7); } }

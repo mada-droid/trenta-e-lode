@@ -85,7 +85,7 @@ function parseAiJson(txt) {
 }
 async function importAi(sel, raw) {
   const data = parseAiJson(raw);
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return toast('That does not look like the JSON the AI was asked for. Copy its whole answer, or the ```json block.');
+  if (!data || typeof data !== 'object' || Array.isArray(data)) { toast('That does not look like the JSON the AI was asked for. Copy its whole answer, or the ```json block.'); return false; }
   const clean = {};
   for (const k of ['topics', 'videos', 'cards', 'exams', 'phases', 'sims', 'processed']) if (Array.isArray(data[k])) clean[k] = data[k];
   if (data.resources && typeof data.resources === 'object') clean.resources = data.resources;
@@ -107,7 +107,86 @@ async function importAi(sel, raw) {
   const r = await window.api.subjectMerge(sel.folder, clean);
   await loadSubjects(); generatePlan(sel.id); bindSubject(CUR); render();
   toast(`Imported: ${plural(r.topics, 'topic')}, ${plural(kept, 'video')}${dropped ? ` (${dropped} not found on YouTube, skipped)` : ''}, ${plural(r.cards, 'flashcard')}, ${plural(r.days, 'day')} of plan`);
+  return true;
 }
+
+// ─── Asking an AI: app or browser, a 3-step guide, the answer imported from the clipboard ───
+const AI_WEB = { claude: 'claude.ai', chatgpt: 'chatgpt.com', gemini: 'gemini.google.com' };
+let AI_FOUND = null, AIWAIT = null;
+const aiName = k => (AIS.find(x => x[0] === k) || ['', 'the AI'])[1];
+function aiNewFiles(sel) {
+  const sd = SDATA[sel.folder] || { files: {} }, proc = new Set(sd.data?.processed || []);
+  return Object.entries(sd.files || {}).flatMap(([a, xs]) => xs.map(x => a + '/' + x.name)).filter(r => !proc.has(r));
+}
+async function aiWhere(sel, ai, note) {
+  sub.aiPending = { sel: sel.id, ai, note };
+  const n = esc(aiName(ai));
+  const draw = () => {
+    const keep = $('#ai-remember')?.checked;
+    const found = AI_FOUND && AI_FOUND[ai];
+    modal(`<h2>Where do you use ${n}?</h2>
+      <p class="small muted">If the ${n} app is installed on this computer you can use it: you are already signed in there. Otherwise ${n} opens in your browser.</p>
+      <div class="ai-where">
+        <button data-a="ai-go" data-via="app" class="${found ? 'found' : ''}"><span class="big">🖥️</span><b>The ${n} app</b><small>${AI_FOUND === null ? 'Looking for it on this computer…' : found ? 'Installed on this computer ✓' : 'Not found here. If it does not open, your browser is used instead.'}</small></button>
+        <button data-a="ai-go" data-via="web"><span class="big">🌐</span><b>In the browser</b><small>${AI_WEB[ai] || ''}</small></button>
+      </div>
+      <label class="row small" style="margin-top:12px"><input type="checkbox" id="ai-remember" ${keep ? 'checked' : ''}> Remember my choice (you can change it under the Ask button)</label>`);
+  };
+  draw();
+  if (AI_FOUND === null) { AI_FOUND = await window.api.aiApps().catch(() => ({})); if (sub.aiPending && $('.ai-where')) draw(); }
+}
+async function askAi(sel, ai, note, via) {
+  const files = aiNewFiles(sel);
+  const r = await window.api.aiRequest({ ai, via, subject: sel.name, folder: sel.folder, files, note, exam: sel.exam, dailyGoal: S.settings.dailyGoal, focus: S.settings.focus, lang: S.settings.videoLang, busy: busyDays(sel.id) });
+  for (const x of files) S.files[sel.id + '|' + x] = { req: r.name, at: Date.now() };
+  S.requests.push({ id: uid(), subj: sel.id, ai, via: r.via, at: Date.now(), name: r.name, files });
+  save();
+  if (ai === 'claude-code') { render(); return toast('Claude Code is opening in your data folder. Press Reload when it has finished.'); }
+  if (via === 'app' && r.via !== 'app') toast(`The ${aiName(ai)} app was not found: it opened in your browser instead.`);
+  AIWAIT = { subj: sel.id, ai, via: r.via, prompt: r.prompt, folder: r.folder, name: r.name, n: r.attached.length, at: Date.now() };
+  aiWatch.last = r.prompt;
+  render(); aiSteps();
+}
+const aiListenHtml = () => '<span class="ai-dot"></span> Waiting for the AI’s answer: copy it and the plan updates by itself.';
+function aiSteps() {
+  const w = AIWAIT; if (!w) return;
+  const n = esc(aiName(w.ai)), where = w.via === 'app' ? `The ${n} app` : `${n} (${AI_WEB[w.ai]}) in your browser`;
+  modal(`<h2>Ask ${n} in 3 steps</h2>
+    <ol class="ai-steps">
+      <li><b>Attach the files.</b> ${where} and a folder with ${plural(w.n, 'file')} just opened. In that folder press <kbd>Ctrl</kbd> <kbd>A</kbd> and drag everything into the chat, including <i>00 - Instructions for the AI</i>.
+        <div class="row"><button class="btn sm ghost" data-a="ai-folder">${ic('folder', 14)} Open the folder again</button></div></li>
+      <li><b>Paste the instructions and send.</b> Click the chat box, press <kbd>Ctrl</kbd> <kbd>V</kbd>, then <kbd>Enter</kbd>.
+        <div class="row"><button class="btn sm" data-a="ai-copy">Copy the instructions again</button><span class="small muted">Used Ctrl C on the files? Press this first: Ctrl C replaced the instructions on the clipboard.</span></div></li>
+      <li><b>Bring the answer back.</b> When ${n} has finished, press its <i>Copy</i> button (under the answer, or on the JSON block). Trenta e Lode reads it and updates your topics, videos, flashcards and plan.
+        <div class="ai-listen" id="ai-listen">${aiListenHtml()}</div>
+        <details><summary class="small">Or paste the answer here yourself</summary><form data-form="ai-import" class="grid" style="margin-top:8px"><textarea name="json" placeholder="The JSON the AI wrote (with or without the \`\`\`json fences)"></textarea><div class="row"><button class="btn pri">Import</button></div></form></details></li>
+    </ol>
+    <div class="row"><span class="sp"></span><button class="btn" data-a="ai-stop">Close</button></div>`);
+}
+// While a request is open, the clipboard is checked every 1.5 s: an AI answer (JSON with topics, plan, cards or
+// videos, not our own prompt) is imported straight away.
+async function aiWatch() {
+  if (!AIWAIT || aiWatch.busy) return;
+  if (Date.now() - AIWAIT.at > 4 * 3600e3) { AIWAIT = null; return; }
+  aiWatch.busy = true;
+  try {
+    const t = await window.api.aiClip();
+    if (!t || t === aiWatch.last || t.length < 20 || t.includes('using the study app "Trenta e Lode"')) return;
+    aiWatch.last = t;
+    const d = parseAiJson(t);
+    if (!d || typeof d !== 'object' || Array.isArray(d) || !['topics', 'plan', 'cards', 'videos'].some(k => d[k] && typeof d[k] === 'object')) return;
+    const el = $('#ai-listen'); if (el) el.innerHTML = '✓ Answer found: importing…';
+    const sel = subjDef(AIWAIT.subj);
+    if (await importAi(sel, t)) {
+      AIWAIT = null;
+      if (!$('#modal').classList.contains('hidden') && $('.ai-steps')) closeModal();
+      window.api.notify('Trenta e Lode', `${sel.name}: the AI’s answer was imported and your plan is updated.`);
+    }
+  } finally { aiWatch.busy = false; }
+}
+setInterval(aiWatch, 1500);
+window.addEventListener('focus', aiWatch);
+
 function busyDays(exceptId) {
   const out = [];
   for (let i = 1; i <= 60; i++) { const d = addDays(today(), i), n = autoLoad(exceptId, d); if (n) out.push(`${d}: ${n}`); }
@@ -241,6 +320,16 @@ document.addEventListener('click', async e => {
     case 'fopen': window.api.openFile(d.rel); break;
     case 'open-folder': window.api.openFolder(d.k); break;
     case 'ai-pick': sub.ai = d.k; render(); break;
+    case 'ai-go': {
+      const p = sub.aiPending; if (!p) break;
+      if ($('#ai-remember')?.checked) { (S.settings.aiVia ||= {})[p.ai] = d.via; save(); }
+      sub.aiPending = null; closeModal(); await askAi(subjDef(p.sel), p.ai, p.note, d.via); break;
+    }
+    case 'ai-via-reset': e.preventDefault(); delete (S.settings.aiVia || {})[d.k]; save(); render(); toast('Next time you will be asked again: app or browser.'); break;
+    case 'ai-steps': e.preventDefault(); aiSteps(); break;
+    case 'ai-copy': if (AIWAIT) { await window.api.aiCopy(AIWAIT.prompt); toast('Instructions copied: click the chat box and press Ctrl V.'); } break;
+    case 'ai-folder': if (AIWAIT?.folder) window.api.aiFolder(AIWAIT.folder); break;
+    case 'ai-stop': closeModal(); if (AIWAIT) toast('Still listening: copy the AI’s answer whenever it is ready.'); break;
     case 'reload-plan': {
       await loadSubjects(); const id = sub.ms || CUR, r = generatePlan(id); bindSubject(CUR); render();
       toast(r && r.tasks ? `Plan ready for ${subjDef(id).name}: ${plural(r.tasks, 'task')} over ${plural(r.topics, 'topic')}, ${fmtDay(r.from, { day: 'numeric', month: 'short' })} → ${fmtDay(r.to, { day: 'numeric', month: 'short' })}` : 'No files to plan yet: upload some first.'); break;
@@ -309,22 +398,23 @@ document.addEventListener('submit', async e => {
     sub.picked = []; sub.arg = arg; await loadSubjects(); bindSubject(CUR); render();
   }
   if (kind === 'ai') {
-    const sel = subjDef(sub.ms || CUR), sd = SDATA[sel.folder] || { files: {} }, proc = new Set(sd.data?.processed || []);
-    const files = Object.entries(sd.files || {}).flatMap(([a, xs]) => xs.map(x => a + '/' + x.name)).filter(r => !proc.has(r));
-    if (!files.length && !fd.note.trim()) return toast('No new files: upload something, or write a note for the AI.');
+    const sel = subjDef(sub.ms || CUR), note = fd.note.trim();
+    if (!aiNewFiles(sel).length && !note) return toast('No new files: upload something, or write a note for the AI.');
     const ai = sub.ai || (HAS_CLAUDE ? 'claude-code' : 'chatgpt');
-    const r = await window.api.aiRequest({ ai, subject: sel.name, folder: sel.folder, files, note: fd.note.trim(), exam: sel.exam, dailyGoal: S.settings.dailyGoal, focus: S.settings.focus, lang: S.settings.videoLang, busy: busyDays(sel.id) });
-    for (const x of files) S.files[sel.id + '|' + x] = { req: r.name, at: Date.now() };
-    S.requests.push({ id: uid(), subj: sel.id, ai, at: Date.now(), name: r.name, files });
-    save(); render();
-    if (ai === 'claude-code') toast('Claude Code is opening in your data folder. Press Reload when it has finished.');
-    else modal(`<h2>Prompt copied ✓</h2><ol class="small" style="line-height:1.8"><li>The website of ${esc((AIS.find(x => x[0] === ai) || [])[1])} and your subject folder just opened.</li><li>Drag the files from the folder into the chat (attach them).</li><li>Paste the prompt with <b>Ctrl V</b> and send it.</li><li>Copy the whole answer and paste it into <b>Paste the AI’s answer</b> on this page, then press <b>Import</b>.</li></ol><div class="row"><button class="btn pri" data-a="modal-close">Got it</button></div>`);
+    if (ai === 'claude-code') return askAi(sel, ai, note, 'cli');
+    const via = (S.settings.aiVia || {})[ai];
+    if (via) return askAi(sel, ai, note, via);
+    aiWhere(sel, ai, note);
   }
-  if (kind === 'ai-import') { const sel = subjDef(sub.ms || CUR); await importAi(sel, fd.json); }
+  if (kind === 'ai-import') {
+    const sel = subjDef(AIWAIT && f.closest('#modal') ? AIWAIT.subj : (sub.ms || CUR));
+    if (await importAi(sel, fd.json)) { if (AIWAIT && AIWAIT.subj === sel.id) AIWAIT = null; if (f.closest('#modal')) closeModal(); render(); }
+  }
   if (kind === 'settings') {
     const s = S.settings;
     for (const k of ['focus', 'short', 'long', 'longEvery', 'dailyGoal', 'newCardsPerDay']) s[k] = +fd[k];
-    for (const k of ['autoBreak', 'autoFocus', 'sound', 'uiSound', 'sayingReminders', 'notch', 'autostart', 'autoUpdate', 'updateNotify']) s[k] = !!fd[k];
+    for (const k of ['autoBreak', 'autoFocus', 'sound', 'uiSound', 'sayingReminders', 'autostart', 'autoUpdate', 'updateNotify']) s[k] = !!fd[k];
+    s.notchStyle = ['notch', 'bubble', 'off'].includes(fd.notchStyle) ? fd.notchStyle : 'notch'; s.notch = s.notchStyle !== 'off';
     s.name = (fd.name || '').trim(); s.videoLang = (fd.videoLang || 'English').trim() || 'English';
     s.theme = fd.theme; document.body.classList.toggle('light', s.theme === 'light');
     if (!P.running) P.left = modeLen(P.mode);
@@ -384,6 +474,7 @@ window.api.on('cmd', c => {
   if (c === 'skip') pSkip();
   if (c === 'lofi') lofiToggle();
   if (c === 'zen') zenOn();
+  if (String(c).startsWith('notch-style:')) { S.settings.notchStyle = c.slice(12); S.settings.notch = S.settings.notchStyle !== 'off'; save(); sendPrefs(); if (view === 'settings') render(); }
   if (c === 'zen-exit' && zen) { zen = false; document.body.classList.remove('zen', 'zen-yt'); $('#zen').innerHTML = ''; radioCover(); render(); }
 });
 // Frameless window (Windows): our own buttons, drag by the top bar, double-click to maximise.
@@ -409,6 +500,7 @@ window.api.on('content:progress', p => { const t = `${p.step}: ${p.i} / ${p.n}`;
   S.settings = Object.assign(D0, S.settings);
   S.settings.lofi = Object.assign(DEFAULT().settings.lofi, S.settings.lofi);
   S.settings.prayers = Object.assign(DEFAULT().settings.prayers, S.settings.prayers);
+  if (!['notch', 'bubble', 'off'].includes(S.settings.notchStyle) || (loaded && loaded.settings && !loaded.settings.notchStyle)) S.settings.notchStyle = S.settings.notch === false ? 'off' : 'notch';
   if (!LOFI_SRC.some(x => x[0] === S.settings.lofi.src)) S.settings.lofi.src = 'gen';
   if (!ZBG[S.settings.zenBg]) S.settings.zenBg = 'collina';
   for (const k of SUBKEYS) delete S[k];
