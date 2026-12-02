@@ -34,6 +34,12 @@
   .foot { color: #a9a194; font-size: 12px; }
   .foot b { color: #f1ebe0; font-weight: 600; }
   .ram { color: var(--gold); }
+  .ovl { display: inline-flex; gap: 5px; margin-left: 4px; flex: none; }
+  .ovl button { width: 26px; height: 26px; font-size: 12px; background: rgba(255,255,255,.08); }
+  .ovl button.on { background: var(--accent); color: var(--accent-ink); }
+  body.glass #pill { background: rgba(12,12,16,.14); box-shadow: none; outline: 1px solid rgba(255,255,255,.14); text-shadow: 0 1px 3px rgba(0,0,0,.85); }
+  body.glass #pill.open { background: rgba(12,12,16,.4); }
+  body.glass .chip, body.glass button:not(.pri) { background: rgba(255,255,255,.12); }
 </style>
 </head>
 <body>

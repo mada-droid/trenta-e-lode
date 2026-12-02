@@ -317,7 +317,11 @@ document.addEventListener('click', async e => {
     }
     case 'pl-shuffle': S.settings.plShuffle = !S.settings.plShuffle; save(); el.classList.toggle('on', S.settings.plShuffle); break;
     case 'wr-tag': WR.tag = WR.tag === d.t ? '' : d.t; WR.q = ''; { const qi = $('#wr-q'); if (qi) qi.value = ''; } document.querySelectorAll('.wr-tags button').forEach(b => b.classList.toggle('on', b.dataset.t === WR.tag)); wrSearch(); break;
-    case 'wr-top': WR.cc = null; WR.q = ''; WR.tag = ''; document.querySelectorAll('#wr-c path.on, .wr-tags .on').forEach(p => p.classList.remove('on')); { const qi = $('#wr-q'); if (qi) qi.value = ''; } wrTop(); break;
+    case 'wr-top': wrTop(); break;
+    case 'wr-fav': wrFavToggle(WR.list && WR.list[+d.i]); break;
+    case 'wr-fav-cur': wrFavToggle(S.settings.lofi.station); break;
+    case 'wr-favs': wrFavs(); break;
+    case 'wr-city': wrCity(WR.sug[+d.i]); break;
     case 'wr-zoom': wrZoom(+d.z); break;
     case 'wr-play': wrPlay(WR.list && WR.list[+d.i]); break;
     case 'bg-add': {
@@ -571,7 +575,7 @@ document.addEventListener('submit', async e => {
   if (kind === 'settings') {
     const s = S.settings;
     for (const k of ['focus', 'short', 'long', 'longEvery', 'dailyGoal', 'newCardsPerDay']) if (numOk(f, k)) s[k] = +fd[k];
-    for (const k of ['autoBreak', 'autoFocus', 'sound', 'uiSound', 'sayingReminders', 'autostart', 'autoUpdate', 'updateNotify', 'closeToTray']) s[k] = !!fd[k];
+    for (const k of ['autoBreak', 'autoFocus', 'sound', 'uiSound', 'sayingReminders', 'autostart', 'autoUpdate', 'updateNotify', 'closeToTray', 'notchGlass']) s[k] = !!fd[k];
     s.notchStyle = ['notch', 'bubble', 'off'].includes(fd.notchStyle) ? fd.notchStyle : 'notch'; s.notch = s.notchStyle !== 'off';
     s.name = (fd.name || '').trim(); s.videoLang = (fd.videoLang || 'English').trim() || 'English';
     s.theme = fd.theme; document.body.classList.toggle('light', s.theme === 'light');
@@ -634,6 +638,8 @@ window.api.on('cmd', c => {
   if (c === 'skip') pSkip();
   if (c === 'lofi') lofiToggle();
   if (c === 'zen') zenOn();
+  if (c === 'pause-on-close' && P.running) { pPause(); toast('Pomodoro paused'); }
+  if (String(c).startsWith('notch-glass:')) { S.settings.notchGlass = c.endsWith('1'); save(); if (view === 'settings') render(); }
   if (String(c).startsWith('notch-style:')) { S.settings.notchStyle = c.slice(12); S.settings.notch = S.settings.notchStyle !== 'off'; save(); sendPrefs(); if (view === 'settings') render(); }
   if (c === 'zen-exit' && zen) { zen = false; document.body.classList.remove('zen', 'zen-yt'); $('#zen').innerHTML = ''; radioCover(); render(); }
 });
@@ -669,6 +675,8 @@ window.api.on('content:progress', p => { const t = `${p.step}: ${p.i} / ${p.n}`;
   if (!['notch', 'bubble', 'off'].includes(S.settings.notchStyle) || (loaded && loaded.settings && !loaded.settings.notchStyle)) S.settings.notchStyle = S.settings.notch === false ? 'off' : 'notch';
   if (!LOFI_SRC.some(x => x[0] === S.settings.lofi.src)) S.settings.lofi.src = 'gen';
   if (!ZBG[S.settings.zenBg] && !bgCustom().some(c => c.id === S.settings.zenBg)) S.settings.zenBg = 'collina';
+  // From 1.8.0 the × button quits the app (before, it kept running in the hidden icons); it can be turned back on in Settings.
+  if (!S.settings.closeX2) { S.settings.closeX2 = 1; S.settings.closeToTray = false; }
   for (const k of SUBKEYS) delete S[k];
   const h = await window.api.hubInit(S.settings.hub || null);
   S.settings.hub = h.hub; OFFL.hub = h.hub; OFFL.hubUrl = h.hubUrl;

@@ -1,6 +1,7 @@
-/* Full Mark: full-screen focus mode ("zen").
-   Offline music → one of the animated 120 s scenes (downloaded once into DataFolder/Media).
-   YouTube live radio → the live stream itself fills the screen (the same warm player, so it is instant). */
+/* Full Mark: full-screen focus mode ("zen"). The background follows the music, like the timer's:
+   offline music → one of the animated 120 s scenes (downloaded once into DataFolder/Media) or your own background;
+   YouTube live radio → the live stream itself fills the screen (the same warm player, so it is instant);
+   World radio → the 3D globe, turned towards the station; a video from your playlist → that video. */
 'use strict';
 let zen = false, zenIdle = null;
 const ZBG = {
@@ -51,20 +52,22 @@ function zenOn() {
   zenBuild();
 }
 function zenBuild() {
-  const z = $('#zen'), yt = lofiOnline(), bg = bgOf(S.settings.zenBg), have = bg.have;
-  document.body.classList.toggle('zen-yt', yt); z.classList.remove('novideo');
-  const media = yt ? '' : have ? bgMedia(bg, 'zv') : `${bgMedia(bg)}<div class="z-dl" id="z-dl">Downloading the animated scene… ${BGPROG[bg.f] || 0}%</div>`;
+  const z = $('#zen'), yt = lofiOnline(), bg = bgOf(S.settings.zenBg), have = bg.have, kind = pomoBgKind(), glb = kind === 'globe', med = kind === 'media', scene = kind === 'scene';
+  document.body.classList.toggle('zen-yt', yt); document.body.classList.toggle('zen-media', med); z.classList.remove('novideo');
+  const media = !scene ? (glb ? '<div class="zglobe" id="zglobe"></div>' : '<div class="z-ytposter" id="z-ytp"></div>') : have ? bgMedia(bg, 'zv') : `${bgMedia(bg)}<div class="z-dl" id="z-dl">Downloading the animated scene… ${BGPROG[bg.f] || 0}%</div>`;
   z.innerHTML = `${media}<div class="z-shade"></div>
     <div id="z-ring" class="glass"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="94" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="3.2"/><circle id="z-prog" cx="100" cy="100" r="94" fill="none" stroke-width="3.2" stroke-linecap="round" transform="rotate(-90 100 100)"/></svg>
       <div class="z-in"><div id="z-mode"></div><div id="z-time"></div><div id="z-task" class="ell"></div></div></div>
     <div class="z-side z-left" id="z-left"></div><div class="z-side z-right" id="z-right"></div>
-    <div class="z-bar"><button class="zb" data-a="pomo-toggle" id="z-toggle"></button><button class="zb sm" data-a="pomo-skip" title="Skip">${ic('skip', 18)}</button><button class="zb sm" data-a="lofi-toggle-z" title="Music">${ic('music', 18)}</button>${yt ? '' : `<button class="zb sm" data-a="zen-bg" title="Change scene: ${esc(bg.t)}">${ic('image', 18)}</button>`}<button class="zb sm" data-a="zen-off" title="Exit (Esc)">${ic('x', 18)}</button></div>
-    <div class="z-brand"><span class="logo-s"></span>Full Mark · Focus${yt ? ' · ' + esc(lofiName()) : ' · ' + esc(bg.t)}</div>`;
+    <div class="z-bar"><button class="zb" data-a="pomo-toggle" id="z-toggle"></button><button class="zb sm" data-a="pomo-skip" title="Skip">${ic('skip', 18)}</button><button class="zb sm" data-a="lofi-toggle-z" title="Music">${ic('music', 18)}</button>${!scene ? '' : `<button class="zb sm" data-a="zen-bg" title="Change scene: ${esc(bg.t)}">${ic('image', 18)}</button>`}<button class="zb sm" data-a="zen-off" title="Exit (Esc)">${ic('x', 18)}</button></div>
+    <div class="z-brand"><span class="logo-s"></span>Full Mark · Focus${!scene ? ' · ' + esc(lofiName()) : ' · ' + esc(bg.t)}</div>`;
+  if (glb) globeForStation($('#zglobe'), 'zen');
+  if (med) { const mb = $('#media .mbody iframe'); if (mb) coverBox(mb, innerWidth, innerHeight); }
   const v = $('#zv'); if (v) v.addEventListener('error', () => z.classList.add('novideo'));
-  if (!yt && !have && bg.f) bgDownload(bg.f);
+  if (scene && !have && bg.f) bgDownload(bg.f);
   zenPanels(); zenLayout(); tick(); zenWake();
 }
-function zenOff() { if (!zen) return; zen = false; document.body.classList.remove('zen', 'zen-yt'); $('#zen').innerHTML = ''; radioCover(); window.api.fullscreen(false); render(); }
+function zenOff() { if (!zen) return; zen = false; document.body.classList.remove('zen', 'zen-yt', 'zen-media'); $('#zen').innerHTML = ''; radioCover(); window.api.fullscreen(false); render(); }
 function zenWake() { const z = $('#zen'); if (!z) return; z.classList.remove('idle'); clearTimeout(zenIdle); zenIdle = setTimeout(() => z.classList.add('idle'), 4500); }
 window.addEventListener('mousemove', () => zen && zenWake());
 // Size the live player like object-fit: cover (16:9), so the stream fills the screen without bars.
@@ -86,6 +89,7 @@ function zenLayout() {
 }
 window.addEventListener('resize', () => zen && zenLayout());
 function zenTick(txt, frac, col) {
+  ytHold($('#z-ytp'), lofiOnline());
   const p = $('#z-prog'); if (!p) return;
   const C = 2 * Math.PI * 94; p.setAttribute('stroke-dasharray', `${C * frac} ${C}`); p.setAttribute('stroke', P.mode === 'focus' ? '#efcdb7' : '#8cc0a0');
   $('#z-time').textContent = txt; $('#z-mode').textContent = MODE_LABEL[P.mode] + (P.running ? '' : ' · paused');

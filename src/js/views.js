@@ -3,11 +3,19 @@
 
 // ─── Navigation ──────────────────────────────────────────────────────────
 const VIEWS = () => [
-  ['Study', [['today', 'Today'], ['plan', 'Study plan'], ['todo', 'To-do'], ['done', 'Completed'], ['pomodoro', 'Pomodoro']]],
-  ['Subject', [['topics', 'Topics'], ['videos', 'Videos'], ['review', 'Flashcards'], ['mocks', 'Mock exams'], ['mistakes', 'Mistakes log'], ['formulas', 'Formula sheet'], ['ainotes', 'AI notes']]],
-  ['You', [['stats', 'Statistics'], ...(islamicOn() ? [['prayers', 'Prayers']] : []), ['materials', 'Materials'], ['radio', 'World radio']]],
+  ['Study', [['today', 'Today'], ['plan', 'Study plan'], ['todo', 'To-do & completed'], ['pomodoro', 'Pomodoro']]],
+  ['Subject', [['topics', 'Topics'], ['videos', 'Videos'], ['review', 'Review & mocks'], ['mistakes', 'Mistakes log'], ['formulas', 'Formula sheet']]],
+  ['You', [['stats', 'Statistics'], ...(islamicOn() ? [['prayers', 'Prayers']] : []), ['materials', 'Materials & AI notes'], ['radio', 'World radio']]],
 ];
-const VIEW_TITLE = () => Object.fromEntries([...VIEWS().flatMap(g => g[1]), ['settings', 'Settings']]);
+// Pages merged under one menu button: tabs on top of each switch between them. Settings opens from the gear in the title bar.
+const VIEW_TABS = { todo: [['todo', 'To-do'], ['done', 'Completed']], review: [['review', 'Flashcards'], ['mocks', 'Mock exams']], materials: [['materials', 'Materials'], ['ainotes', 'AI notes']] };
+const VIEW_GROUP = Object.fromEntries(Object.entries(VIEW_TABS).flatMap(([g, l]) => l.map(([id]) => [id, g])));
+const VIEW_TITLE = () => Object.fromEntries([...VIEWS().flatMap(g => g[1]), ['done', 'Completed'], ['mocks', 'Mock exams'], ['ainotes', 'AI notes'], ['settings', 'Settings']]);
+function viewTabs() {
+  const g = VIEW_GROUP[view]; if (!g) return '';
+  const n = { review: dueCards().length };
+  return `<div class="vtabs">${VIEW_TABS[g].map(([id, t]) => `<button class="${view === id ? 'on' : ''}" data-go="${id}" data-nav="${id}">${ic(id, 16)} ${t}${n[id] ? ` <span class="badge acc">${n[id]}</span>` : ''}</button>`).join('')}</div>`;
+}
 let view = 'today', sub = {};
 function go(v, extra = {}) { view = v; sub = extra; closeDrops(); render(); $('#view').scrollTop = 0; }
 let sub_menu = false;
@@ -18,8 +26,7 @@ function menu() {
     <div class="subj-list ${sub_menu ? 'on' : ''}">${subjects().map(s => `<div class="subj-li"><button class="${s.id === CUR ? 'on' : ''}" data-a="subj-pick" data-id="${s.id}"><span class="dot" style="background:${s.color}"></span><span><b>${esc(s.name)}</b><small>${esc(s.code || '')}${s.exam ? (s.code ? ' · ' : '') + 'exam ' + fmtDay(s.exam, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</small></span></button><button class="subj-ed" data-a="subj-edit" data-id="${s.id}" title="Edit ${esc(s.name)}">${ic('edit', 15)}</button><button class="subj-ed del" data-a="subj-del" data-id="${s.id}" title="Delete ${esc(s.name)}">${ic('trash', 15)}</button></div>`).join('')}
       <button data-a="subj-add" class="add"><span class="dot" style="background:transparent;border:1.5px dashed currentColor"></span><span><b>+ Add a subject</b></span></button></div>`
     : `<button class="subj-btn" data-a="subj-add"><span class="sw" style="background:var(--accent)">+</span><span class="nm"><b>Add a subject</b><small>to start planning</small></span></button>`;
-  $('#menu').innerHTML = VIEWS().map(([g, items]) => `<div class="grp">${g}</div>` + items.map(([id, t]) => `<button class="${view === id ? 'on' : ''}" data-go="${id}" data-nav="${id}"><span class="ic">${ic(id, 19)}</span><span class="lb">${t}</span>${b(id)}</button>`).join('')).join('')
-    + `<button class="${view === 'settings' ? 'on' : ''}" data-go="settings" data-nav="settings" style="margin-top:6px"><span class="ic">${ic('settings', 19)}</span><span class="lb">Settings</span></button>`;
+  $('#menu').innerHTML = VIEWS().map(([g, items]) => `<div class="grp">${g}</div>` + items.map(([id, t]) => `<button class="${view === id || VIEW_GROUP[view] === id ? 'on' : ''}" data-go="${id}" data-nav="${id}"><span class="ic">${ic(id, 19)}</span><span class="lb">${t}</span>${b(id)}</button>`).join('')).join('');
 }
 function topbar() {
   const th = S.settings.theme;
@@ -31,13 +38,15 @@ function topbar() {
     ${islamicOn() ? `<div class="bell-wrap"><button class="icon-btn" data-a="bell" title="Reminders">${ic('bell', 19)}${S.unseen ? '<i class="ping"></i>' : ''}</button><div id="bell" class="drop right"></div></div>` : ''}
     <button class="icon-btn" data-a="zen" title="Full-screen focus with lofi">${ic('lofi', 19)}</button>
     <button class="icon-btn" data-a="tour" title="Tutorial">?</button>
+    <button class="icon-btn ${view === 'settings' ? 'on' : ''}" data-go="settings" data-nav="settings" title="Settings">${ic('settings', 19)}</button>
     <button class="btn cta" data-a="quick-add">${ic('plus', 16)} New task</button>
     <div class="wctl"><button data-w="min" title="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6.5h8"/></svg></button><button data-w="max" title="Maximise / restore"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.6"/></svg></button><button data-w="close" class="x" title="Close"><svg viewBox="0 0 12 12"><path d="m2.5 2.5 7 7m0-7-7 7"/></svg></button></div>`;
 }
 function render() {
+  document.body.classList.toggle('on-pomo', view === 'pomodoro');
   menu();
   const el = $('#view');
-  el.innerHTML = updBanner() + holidayBanner() + (V[view] || V.today)();
+  el.innerHTML = updBanner() + holidayBanner() + viewTabs() + (V[view] || V.today)();
   math(el);
   tick();
   (AFTER[view] || (() => {}))();
@@ -350,7 +359,7 @@ function todoForm() {
 
 function zenGallery() {
   return `<div class="card zen-card"><div class="row"><h2 style="margin:0">Background (screensaver)</h2><span class="sp"></span><button class="btn sm" data-a="zen">${ic('expand', 14)} Full screen</button></div>
-    <div class="small muted" style="margin:4px 0 10px">${lofiOnline() ? 'With a YouTube live radio selected, the full-screen background is the live stream itself; the timer above still uses the scene you pick here.' : 'Pick a scene, or add your own picture or video. It shows behind the timer and in full screen. Built-in scenes are downloaded once (about 60–120 MB).'}</div>
+    <div class="small muted" style="margin:4px 0 10px">${{ yt: 'With a YouTube live radio, the background of the timer and of full screen is the live stream itself. These scenes are used with the offline lofi and with your playlist’s music.', globe: 'With World radio, the background of the timer and of full screen is the globe, turned towards the station’s country. These scenes are used with the offline lofi and with your playlist’s music.', media: 'With a video from your playlist, the background is the video itself. These scenes are used with the offline lofi and with your playlist’s audio.' }[pomoBgKind()] || 'Pick a scene, or add your own picture or video. It shows behind the timer and in full screen. Built-in scenes are downloaded once (about 60–120 MB).'}</div>
     <div class="zgal">${Object.entries(ZBG).map(([k, b]) => `<button class="zth ${S.settings.zenBg === k ? 'on' : ''}" data-a="zen-pick" data-k="${k}" title="${esc(b.t)}"><img src="../assets/backgrounds/${b.img}" alt=""><span>${esc(b.t)}${BGSTATE[b.f] === true ? '' : BGPROG[b.f] != null ? ` · ${BGPROG[b.f]}%` : ' · ⤓'}</span></button>`).join('')}
       ${bgCustom().map(c => { const src = urlIn('Media', 'Custom backgrounds', c.f); return `<button class="zth mine ${S.settings.zenBg === c.id ? 'on' : ''}" data-a="zen-pick" data-k="${c.id}" title="${esc(c.t)}">${c.kind === 'video' ? `<video src="${esc(src)}#t=1" muted preload="metadata"></video>` : `<img src="${esc(src)}" alt="">`}<span>${c.kind === 'video' ? '🎞 ' : '🖼 '}${esc(c.t)}</span><i class="zdel" data-a="bg-del" data-k="${c.id}" title="Remove">×</i></button>`; }).join('')}
       <button class="zth add" data-a="bg-add" title="Add your own picture or video"><span class="plus">＋</span><span>Your own picture or video</span></button></div>
@@ -381,7 +390,7 @@ V.pomodoro = () => {
   return `
   <h1>Pomodoro</h1><p class="sub">${S.settings.focus} minutes of focus, ${S.settings.short} of break, a long break of ${S.settings.long} every ${S.settings.longEvery}. Phone in another room.</p>
   <div class="grid" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start">
-    <div class="grid"><div class="card pomo ${S.settings.timerBg !== false ? 'has-bg' : ''}">${S.settings.timerBg !== false ? `<div class="pomo-bg">${bgMedia(bgOf(S.settings.zenBg))}</div>` : ''}
+    <div class="grid"><div class="card pomo ${S.settings.timerBg !== false ? 'has-bg' + (['yt', 'media'].includes(pomoBgKind()) ? ' slotted' : '') : ''}">${S.settings.timerBg !== false ? pomoBgHtml() : ''}
       <div class="modes">${['focus', 'short', 'long'].map(m => `<button class="${P.mode === m ? 'on' : ''}" data-a="pomo-mode" data-m="${m}">${MODE_LABEL[m]}</button>`).join('')}</div>
       <div class="pomo-len"><span class="small">Lengths</span>${POMO_PRESETS.map(([f, s, l]) => `<button class="chip-btn ${S.settings.focus === f && S.settings.short === s && S.settings.long === l ? 'on' : ''}" data-a="pomo-preset" data-f="${f}" data-s="${s}" data-l="${l}" title="${f} min focus · ${s} min break · ${l} min long break">${f}/${s}</button>`).join('')}<button class="chip-btn ${sub.lenEdit ? 'on' : ''}" data-a="pomo-len-edit">Custom…</button></div>
       ${sub.lenEdit ? `<div class="pomo-lens">${[['focus', 'Focus', 1, 180], ['short', 'Break', 1, 60], ['long', 'Long break', 1, 90], ['longEvery', 'Long break every', 1, 12]].map(([k, t, a, b]) => `<label class="f">${t}<input type="number" min="${a}" max="${b}" value="${S.settings[k]}" data-a="pref-num" data-k="${k}"></label>`).join('')}</div>` : ''}
@@ -413,7 +422,7 @@ V.pomodoro = () => {
     </div>
   </div>`;
 };
-AFTER.pomodoro = () => { syncLofiUI(); refreshBgState(); };
+AFTER.pomodoro = () => { syncLofiUI(); refreshBgState(); if (S.settings.timerBg !== false) pomoBgAfter(); };
 
 V.topics = () => {
   if (sub.topic && topicById[sub.topic]) return topicDetail(topicById[sub.topic]);
@@ -770,7 +779,8 @@ V.settings = () => {
       <label class="f">New flashcards per day<input type="number" name="newCardsPerDay" min="0" max="50" value="${s.newCardsPerDay}"></label>
       <label class="f">When minimised, show<select name="notchStyle"><option value="notch" ${s.notchStyle === 'notch' ? 'selected' : ''}>The dynamic notch at the top of the screen</option><option value="bubble" ${s.notchStyle === 'bubble' ? 'selected' : ''}>A glossy bubble on the right edge (takes the colours of your desktop)</option><option value="off" ${s.notchStyle === 'off' ? 'selected' : ''}>Nothing (minimise to the taskbar)</option></select></label>
       ${APPINFO.canAutostart ? `<label class="row"><input type="checkbox" name="autostart" ${s.autostart ? 'checked' : ''}> Start Full Mark when I sign in to the computer</label>` : ''}
-      <label class="row"><input type="checkbox" name="closeToTray" ${s.closeToTray !== false ? 'checked' : ''}> Keep running in the hidden icons when I close the window <span class="small muted">— the timer, music and reminders keep going; quit from the tray icon</span></label>
+      <label class="row"><input type="checkbox" name="notchGlass" ${s.notchGlass ? 'checked' : ''}> Almost transparent notch <span class="small muted">— you can also switch it from the notch’s own buttons</span></label>
+      <label class="row"><input type="checkbox" name="closeToTray" ${s.closeToTray === true ? 'checked' : ''}> Keep running in the hidden icons when I close the window <span class="small muted">— otherwise × quits the app; when it keeps running, the music and reminders go on, a running Pomodoro is paused, and you quit from the tray icon</span></label>
       <label class="row"><input type="checkbox" name="sayingReminders" ${s.sayingReminders ? 'checked' : ''}> Show morning and evening saying reminders</label>
       <h2 style="margin:8px 0 0">Updates</h2>
       ${APPINFO.store ? `<div class="small muted">Version ${esc(APPINFO.version || '')} · installed from the Microsoft Store, which keeps it up to date by itself.</div>` : `

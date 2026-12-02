@@ -106,7 +106,7 @@ const DEFAULT = () => ({
   subjects: [],
   settings: {
     name: '', focus: 25, short: 5, long: 15, longEvery: 4, dailyGoal: 8, autoBreak: true, autoFocus: false, sound: true, uiSound: true, sayingReminders: true, autoUpdate: true, updateNotify: true, theme: 'dark', newCardsPerDay: 12,
-    subject: '', notch: true, notchStyle: 'notch', aiVia: {}, hub: '', videoLang: 'English', lofi: { src: 'gen', vol: 0.6, auto: true, station: null }, zenBg: 'collina', playlist: [], plShuffle: false, customBgs: [], timerBg: true, closeToTray: true,
+    subject: '', notch: true, notchStyle: 'notch', aiVia: {}, hub: '', videoLang: 'English', lofi: { src: 'gen', vol: 0.6, auto: true, station: null }, zenBg: 'collina', playlist: [], plShuffle: false, customBgs: [], timerBg: true, closeToTray: false, radioFavs: [],
     islamic: true, location: null, prayerPopups: true, prayers: { dhuhr: true, asr: true, maghrib: true, isha: true }, prayerSound: true,
     adhkar: true, adhkarEvery: 10, verses: true, dndSim: true, hijriOffset: 0, holidayPopups: true, autostart: false,
   },
@@ -122,7 +122,7 @@ function sendPrefs() {
   const s = S.settings;
   window.api.prefs({ theme: s.theme, notch: s.notchStyle !== 'off', notchStyle: s.notchStyle, hub: OFFL.hub, islamic: s.islamic, location: s.location, prayerPopups: s.prayerPopups, prayers: s.prayers, prayerSound: s.prayerSound,
     adhkar: s.adhkar, adhkarEvery: s.adhkarEvery, verses: s.verses, dndSim: s.dndSim, hijriOffset: s.hijriOffset, holidayPopups: s.holidayPopups, autostart: !!s.autostart,
-    sayingReminders: s.sayingReminders, autoUpdate: s.autoUpdate !== false, updateNotify: s.updateNotify !== false, closeToTray: s.closeToTray !== false });
+    sayingReminders: s.sayingReminders, autoUpdate: s.autoUpdate !== false, updateNotify: s.updateNotify !== false, closeToTray: s.closeToTray === true, notchGlass: !!s.notchGlass });
 }
 const islamicOn = () => S.settings.islamic !== false;
 
@@ -349,6 +349,8 @@ function pSet(mode) { P.mode = mode; P.running = false; P.left = modeLen(mode); 
 function pStart() {
   if (P.running) return; if (!P.left) P.left = modeLen(P.mode); P.end = Date.now() + P.left; P.started = Date.now() - (modeLen(P.mode) - P.left); P.running = true;
   if (S.settings.lofi.auto) { if (P.mode === 'focus') lofiPlay(); else lofiPause(); }
+  else if (lofiPend && lofiOn) lofiPause(); // the world radio makes way for the music you picked
+  lofiPend = false;
   tick();
 }
 function pPause() { if (!P.running) return; P.left = Math.max(0, P.end - Date.now()); P.running = false; if (S.settings.lofi.auto) lofiPause(); tick(); }
@@ -415,7 +417,7 @@ const LOFI_SRC = [
   ['lg-synth', 'Lofi Girl · synthwave radio', 'YouTube live · beats to chill/game to', { q: 'lofi girl synthwave radio', ch: 'Lofi Girl', words: ['synthwave'], fallback: '4xDzrJKXOOY' }],
 ];
 const lofiOnline = () => !!(LOFI_SRC.find(x => x[0] === S.settings.lofi.src) || [])[3]; // a YouTube live radio
-let lofiOn = false;
+let lofiOn = false, lofiPend = false; // lofiPend: a theme picked while a world station plays; it starts with "Start" (see lofiSetSrc)
 Lofi.onChange(() => { tick(); if (zen) zenPanels(); const s = MEDIA.kind === 'gen' && $('#media .rhd small'); if (s) s.textContent = Lofi.name; });
 function lofiName() {
   const s = S.settings.lofi.src;
@@ -425,7 +427,7 @@ function lofiName() {
   return (LOFI_SRC.find(x => x[0] === s) || [])[1] || 'Radio';
 }
 function lofiPlay() {
-  const L = S.settings.lofi;
+  const L = S.settings.lofi; lofiPend = false;
   if (MEDIA.kind && !MEDIA.lofi) mediaStop(); // a Materials file was playing
   if (L.src === 'gen') { radioStop(); Lofi.volume(L.vol); Lofi.play(); mediaGen(); }
   else if (L.src === 'mine' || L.src === 'station') {
@@ -440,7 +442,7 @@ function lofiPlay() {
   lofiOn = true; syncLofiUI();
 }
 function lofiPause() {
-  Lofi.pause(); radioPause();
+  lofiPend = false; Lofi.pause(); radioPause();
   if (MEDIA.lofi) {
     if (MEDIA.kind === 'gen') mediaStop(true);
     else if (MEDIA.kind === 'yt') mediaStop(true);
@@ -449,8 +451,17 @@ function lofiPause() {
   lofiOn = false; syncLofiUI();
 }
 function lofiToggle() { lofiOn ? lofiPause() : lofiPlay(); }
+// While a world station is playing, picking another theme doesn't interrupt it: the station keeps playing until you
+// press "Start" (then it stops and, if the music starts by itself, the theme you picked starts).
 function lofiSetSrc(v) {
-  const was = lofiOnline(); S.settings.lofi.src = v; save();
+  const was = lofiOnline(), prev = S.settings.lofi.src;
+  if (lofiOn && (prev === 'station' || lofiPend) && MEDIA.kind === 'station' && !P.running) {
+    S.settings.lofi.src = v; lofiPend = v !== 'station'; save();
+    if (lofiPend) { if (lofiOnline()) radioEnsure(v, false); toast('📻 The station keeps playing: “' + lofiName() + '” starts when you press Start'); }
+    if (zen) { zenPanels(); zenLayout(); } else render();
+    return;
+  }
+  lofiPend = false; S.settings.lofi.src = v; save();
   mediaStop(true);
   if (!lofiOnline()) radioStop(); else if (!lofiOn) radioEnsure(v, false);
   if (lofiOn) lofiPlay();
@@ -482,7 +493,7 @@ async function radioResolve(src, opts) {
 function radioLoad(id, title) {
   const r = $('#radio');
   RADIO.id = id; RADIO.ready = false; RADIO.state = -1; RADIO.title = title || '';
-  r.innerHTML = radioHead() + `<div class="rframe"><iframe id="radio-yt" src="https://www.youtube-nocookie.com/embed/${id}?autoplay=${RADIO.want ? 1 : 0}&enablejsapi=1&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3" allow="autoplay; encrypted-media; fullscreen"></iframe></div>`;
+  r.innerHTML = radioHead() + `<div class="rframe"><iframe id="radio-yt" src="https://www.youtube-nocookie.com/embed/${id}?autoplay=${RADIO.want ? 1 : 0}&enablejsapi=1&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3&controls=0&disablekb=1&fs=0&cc_load_policy=0" allow="autoplay; encrypted-media; fullscreen"></iframe></div>`;
   const f = $('#radio-yt');
   f.addEventListener('load', () => { const hi = () => f.contentWindow && f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*'); hi(); setTimeout(hi, 600); setTimeout(hi, 2000); });
   clearTimeout(RADIO.wd);
@@ -514,13 +525,15 @@ window.addEventListener('message', e => {
   if (d.event === 'onStateChange') RADIO.state = d.info;
   if (d.event === 'infoDelivery' && d.info && d.info.playerState != null) RADIO.state = d.info.playerState;
   if (RADIO.state === 1) RADIO.fails = 0;
+  if (RADIO.state === 1 && !RADIO.since) RADIO.since = Date.now(); else if (RADIO.state !== 1) RADIO.since = 0; // since when it plays (YouTube's title fades after ~3 s)
 });
 function syncLofiUI() {
   document.querySelectorAll('[data-a=lofi-toggle]').forEach(b => {
     b.classList.toggle('on', lofiOn);
-    b.innerHTML = b.closest('#media, .wr-now') ? ic(lofiOn ? 'pause' : 'play', 14) + (b.closest('.wr-now') ? (lofiOn ? ' Pause' : ' Play') : '') : lofiOn ? `${ic('pause', 14)} Pause music` : `${ic('music', 14)} Music`;
+    b.innerHTML = b.closest('#media, .wr-now, .wr-onair') ? ic(lofiOn ? 'pause' : 'play', 14) + (b.closest('.wr-now, .wr-onair') ? (lofiOn ? ' Pause' : ' Play') : '') : lofiOn ? `${ic('pause', 14)} Pause music` : `${ic('music', 14)} Music`;
   });
   if (zen) zenPanels();
+  if (view === 'radio' && typeof wrOnAir === 'function') wrOnAir();
 }
 
 // ─── Tick: timer UIs, notch status ───────────────────────────────────────

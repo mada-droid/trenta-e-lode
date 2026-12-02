@@ -80,6 +80,20 @@ const SFX = (() => {
         for (let i = 0; i < 9; i++) note(LADDER[(i * 3) % LADDER.length] * 2, c + 0.15 + i * 0.12, 0.22, { vol: 0.03 });
       });
     },
+    // The arrow that folds / unfolds the left menu: an airy "swoosh" (noise sweeping up when it opens, down when it closes).
+    swoosh(open) {
+      play(t => {
+        const c = ac(), dur = 0.34, n = Math.ceil(c.sampleRate * dur), b = c.createBuffer(2, n, c.sampleRate);
+        for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let p = 0; for (let i = 0; i < n; i++) { p = p * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = p; } }
+        const s = c.createBufferSource(), f = c.createBiquadFilter(), f2 = c.createBiquadFilter(), g = c.createGain(), pan = c.createStereoPanner();
+        s.buffer = b; f.type = 'bandpass'; f.Q.value = 0.9; f2.type = 'highpass'; f2.frequency.value = 220;
+        const a = open ? 380 : 2600, z = open ? 2600 : 380;
+        f.frequency.setValueAtTime(a, t); f.frequency.exponentialRampToValueAtTime(z, t + dur * 0.8);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, t + dur * 0.38); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        pan.pan.setValueAtTime(open ? -0.55 : 0.55, t); pan.pan.linearRampToValueAtTime(open ? 0.55 : -0.55, t + dur);
+        s.connect(f2).connect(f).connect(g).connect(pan).connect(out); s.start(t); s.stop(t + dur + 0.02);
+      });
+    },
     // A day crossed out with an X: two marker strokes; un-crossing: a light eraser swish.
     cross(on) {
       play(t => {
