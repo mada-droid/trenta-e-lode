@@ -3,7 +3,7 @@
 //    every PDF in one PDF (split in parts above ~25 MB, the upload limit of some sites), every image in one PDF
 //    (one page each), every text file in one .txt. Other files (Word, PowerPoint…) are attached as they are.
 //    The page ranges are written in the prompt, so the AI can still name the original file and its pages.
-// 2. run(): the website opens in a Trenta e Lode window with its own saved sign-in (the student signs in the
+// 2. run(): the website opens in a Full Mark window with its own saved sign-in (the student signs in the
 //    first time only). The app attaches the files, types the request, presses Send, waits for the answer and
 //    hands the JSON to the page, which imports it. Uses the Chrome DevTools protocol of the window
 //    (DOM.setFileInputFiles / Input.dispatchDragEvent for the files, Input.insertText for the text), so the
@@ -140,8 +140,8 @@ function run(opts) {
   const site = SITES[opts.ai] || SITES.claude;
   const ses = session.fromPartition('persist:ai-chat');
   // A plain Chrome user agent: some sign-in pages refuse "Electron".
-  ses.setUserAgent((app.userAgentFallback || '').replace(/\s?(Electron|trenta-e-lode|Trenta e Lode)\/\S+/gi, ''));
-  const w = new BrowserWindow({ width: 1180, height: 860, title: `${site.name} · Trenta e Lode`, autoHideMenuBar: true, show: true,
+  ses.setUserAgent((app.userAgentFallback || '').replace(/\s?(Electron|trenta-e-lode|Full[ -]?Mark)\/\S+/gi, ''));
+  const w = new BrowserWindow({ width: 1180, height: 860, title: `${site.name} · Full Mark`, autoHideMenuBar: true, show: true,
     ...(opts.hidden ? { x: -4000, y: 0 } : {}), // self-tests: off screen
     webPreferences: { session: ses, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   w.webContents.setWindowOpenHandler(() => ({ action: 'allow' })); // sign-in popups (Google, Apple, Microsoft)

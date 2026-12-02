@@ -1,4 +1,4 @@
-# Publishing Trenta e Lode on the Microsoft Store
+# Publishing Full Mark on the Microsoft Store
 
 The Store version is the same app, packaged as `.appx`. Microsoft signs it, so Windows' Smart App Control does not block it, and the Store installs every update by itself. The GitHub installer stays available for people who prefer it.
 
@@ -12,7 +12,7 @@ The Store version is the same app, packaged as `.appx`. Microsoft signs it, so W
 
 ## 2. Reserve the name and copy the identity (once)
 
-1. In **Partner Center** → **Apps and games** → **New product** → **MSIX or PWA app**, reserve the name **Trenta e Lode**.
+1. In **Partner Center** → **Apps and games** → **New product** → **MSIX or PWA app**, reserve the name **Full Mark**.
 2. Open the app → **Product management** → **Product identity**. Copy these three values into `package.json` → `build.appx`:
 
 | Partner Center | `package.json` → `build.appx` |
@@ -27,7 +27,7 @@ The Store version is the same app, packaged as `.appx`. Microsoft signs it, so W
 npm run dist:store
 ```
 
-The result is `dist/Trenta-e-Lode-<version>-store.appx`. Its version must be higher than the last one uploaded, so raise `version` in `package.json` as for any release.
+The result is `dist/Full-Mark-<version>-store.appx`. Its version must be higher than the last one uploaded, so raise `version` in `package.json` as for any release.
 
 ## 4. Submit
 

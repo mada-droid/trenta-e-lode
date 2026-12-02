@@ -1,12 +1,12 @@
-# Trenta e Lode: privacy policy
+# Full Mark: privacy policy
 
 Last updated: 1 December 2026.
 
-Trenta e Lode is a free, open-source study planner. It has **no account, no advertising and no analytics**, and the people who make it receive no data about you.
+Full Mark is a free, open-source study planner. It has **no account, no advertising and no analytics**, and the people who make it receive no data about you.
 
 ## What stays on your computer
 
-Everything you create in the app stays on your computer: your subjects, study plan, flashcards, mock exam results, mistakes, notes, settings and the files you upload. Uploaded files are kept in your data folder (by default `Documents\Trenta e Lode`), and the rest is kept in the app's settings folder. Uninstalling the app does not delete your data folder.
+Everything you create in the app stays on your computer: your subjects, study plan, flashcards, mock exam results, mistakes, notes, settings and the files you upload. Uploaded files are kept in your data folder (by default `Documents\Full Mark`), and the rest is kept in the app's settings folder. Uninstalling the app does not delete your data folder.
 
 ## When the app goes online
 

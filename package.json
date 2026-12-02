@@ -1,11 +1,11 @@
 {
   "name": "trenta-e-lode",
-  "productName": "Trenta e Lode",
-  "version": "1.6.0",
+  "productName": "Full Mark",
+  "version": "1.7.0",
   "description": "A free study planner for university students: your own subjects, a study plan generated from your files, Pomodoro with a lofi focus mode, flashcards, prayer times for any city, adhkar and Qur'an reminders.",
   "main": "main.js",
   "license": "MIT",
-  "author": "Trenta e Lode contributors",
+  "author": "Full Mark contributors",
   "homepage": "https://github.com/mada-droid/trenta-e-lode",
   "repository": {
     "type": "git",
@@ -30,7 +30,7 @@
   },
   "build": {
     "appId": "io.github.trentaelode",
-    "productName": "Trenta e Lode",
+    "productName": "Full Mark",
     "directories": {
       "output": "dist"
     },
@@ -59,11 +59,11 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Trenta e Lode",
-      "artifactName": "Trenta-e-Lode-Setup-${version}.${ext}"
+      "shortcutName": "Full Mark",
+      "artifactName": "Full-Mark-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "Trenta-e-Lode-${version}-portable.exe"
+      "artifactName": "Full-Mark-${version}-portable.exe"
     },
     "mac": {
       "icon": "build/icon-1024.png",
@@ -81,17 +81,17 @@
       }
     ],
     "appx": {
-      "applicationId": "TrentaeLode",
-      "displayName": "Trenta e Lode",
-      "identityName": "FILL-IN.FROM-PARTNER-CENTER",
-      "publisher": "CN=FILL-IN-FROM-PARTNER-CENTER",
-      "publisherDisplayName": "FILL-IN-FROM-PARTNER-CENTER",
+      "applicationId": "FullMark",
+      "displayName": "Full Mark",
+      "identityName": "Armad.FullMark",
+      "publisher": "CN=BED090B5-3E48-4B15-BB07-BD82BFE08816",
+      "publisherDisplayName": "Armad",
       "languages": [
         "en-US"
       ],
       "backgroundColor": "transparent",
       "showNameOnTiles": false,
-      "artifactName": "Trenta-e-Lode-${version}-store.${ext}",
+      "artifactName": "Full-Mark-${version}-store.${ext}",
       "minVersion": "10.0.17763.0",
       "maxVersionTested": "10.0.26100.0"
     }

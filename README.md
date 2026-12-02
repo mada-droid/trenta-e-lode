@@ -1,13 +1,13 @@
-<p align="center"><img src="build/icon.png" width="128" alt="Trenta e Lode icon"></p>
+<p align="center"><img src="build/icon.png" width="128" alt="Full Mark icon"></p>
 
-<h1 align="center">Trenta e Lode</h1>
+<h1 align="center">Full Mark</h1>
 
 <p align="center"><b>A free, open-source study planner for university students.</b><br>
 Your subjects · a study plan built from your own files · Pomodoro with a lofi focus mode · flashcards and mock exams · prayer times for any city.</p>
 
 <p align="center"><a href="../../releases/latest"><b>⬇ Download for Windows</b></a> · <a href="#build-from-source">Build from source</a> · MIT license</p>
 
-> *Trenta e lode* ("thirty with honours") is the top grade at Italian universities. This app grew out of one student's exam preparation and is now free for everyone.
+> *Full Mark* was called *Trenta e Lode* ("thirty with honours", the top grade at Italian universities) until version 1.7.0. It grew out of one student's exam preparation and is now free for everyone. Updating from Trenta e Lode keeps all your settings and data.
 
 ![Today](docs/screenshots/today.png)
 
@@ -41,7 +41,7 @@ Your subjects · a study plan built from your own files · Pomodoro with a lofi 
 
 ## Install
 
-1. Download `Trenta-e-Lode-Setup-x.y.z.exe` (installer) or `Trenta-e-Lode-x.y.z-portable.exe` from the [latest release](../../releases/latest).
+1. Download `Full-Mark-Setup-x.y.z.exe` (installer) or `Full-Mark-x.y.z-portable.exe` from the [latest release](../../releases/latest).
 2. Windows may show "Windows protected your PC" because the app is not code-signed: click **More info → Run anyway**.
 3. The setup wizard asks for your name (optional), your subjects and, if you want them, your city for prayer times. A short tour then shows you around; replay it any time with the **?** button.
 
@@ -53,10 +53,10 @@ Your subjects · a study plan built from your own files · Pomodoro with a lofi 
 4. **Optional, ask an AI**: pick Claude Code, Claude, ChatGPT or Gemini and press *Ask*. The first time, sign in to the AI in the window that opens. From then on the app attaches your files, sends the request and imports the answer by itself, and your plan updates when the AI has finished.
 5. Study with the **Pomodoro** (link a task so the time is counted), tick tasks off, and review them in **Completed**.
 
-Your files live in the data folder (default `Documents\Trenta e Lode`):
+Your files live in the data folder (default `Documents\Full Mark`):
 
 ```
-Trenta e Lode/
+Full Mark/
 ├─ Subjects/<subject>/<topic>/…      your files (+ subject.json written by an AI)
 ├─ Requests/                          prompts prepared for the AI assistants
 ├─ Offline/                           prayer table, adhkar and Qur'an passages

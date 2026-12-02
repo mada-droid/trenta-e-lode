@@ -1,4 +1,4 @@
-/* Trenta e Lode: renderer core. Plain JS, no build step, all files share the page's global scope.
+/* Full Mark: renderer core. Plain JS, no build step, all files share the page's global scope.
    Every view is a function returning HTML; clicks are handled by delegation through data-* attributes (events.js).
    Subjects are created by the student. The data globals (TOPICS, PLAN, PHASES, EXAMS, VIDEOS, CARDS, SIMS, RES)
    are swapped when the subject changes, and the per-subject parts of the state (S.plan, S.cards, …) are aliases
@@ -95,7 +95,7 @@ function noData(what) {
     <button class="btn pri" data-go="materials">${ic('materials', 16)} Go to Materials</button></div></div>`;
 }
 function welcomeCard() {
-  return `<div class="card empty-subj">${ILL.books}<div><h2 style="margin:0 0 6px">Welcome to Trenta e Lode</h2>
+  return `<div class="card empty-subj">${ILL.books}<div><h2 style="margin:0 0 6px">Welcome to Full Mark</h2>
     <p class="muted" style="margin:0 0 14px">Start by adding the subjects you are studying. Then upload your files in <b>Materials</b> and press <b>Reload</b>: the app builds your study plan, tasks and calendar.</p>
     <div class="row wrap"><button class="btn pri" data-a="subj-add">${ic('plus', 16)} Add your first subject</button><button class="btn" data-a="tour">${ic('spark', 15)} Take the tour</button></div></div></div>`;
 }
@@ -533,7 +533,7 @@ function tick() {
   const left = P.running ? Math.max(0, P.end - Date.now()) : (P.left || modeLen(P.mode));
   if (P.running && left <= 0) { P.running = false; P.left = 0; pDone(); return; }
   const txt = clock(left), frac = left / modeLen(P.mode);
-  document.title = P.running ? `${txt} · ${MODE_LABEL[P.mode]}` : 'Trenta e Lode';
+  document.title = P.running ? `${txt} · ${MODE_LABEL[P.mode]}` : 'Full Mark';
   const col = P.mode === 'focus' ? 'var(--focus)' : 'var(--break)';
   $('#mini-timer').innerHTML = `<div class="mt-ring">${miniRing(frac, col)}</div><div style="min-width:0"><small>${MODE_LABEL[P.mode]}${P.running ? '' : ' · paused'}</small><div class="t" style="color:${P.running ? col : 'inherit'}">${txt}</div><small class="ell">${esc(P.task?.title || 'No task linked')}</small></div>`;
   const ring = $('#ring-prog');
@@ -554,7 +554,7 @@ function tick() {
     const ne = nextExam(), it = islToday();
     window.api.status({
       theme: S.settings.theme, sim: view === 'mocks' && !!sub.run && sub.run.phase !== 'grade',
-      subj: { short: short(SUBJ.def) || 'Trenta e Lode', color: SUBJ.def.color },
+      subj: { short: short(SUBJ.def) || 'Full Mark', color: SUBJ.def.color },
       pomo: { mode: P.mode, label: MODE_LABEL[P.mode], txt, running: P.running, frac, task: P.task?.title || '', today: pomodoriOn(today()) },
       prayer: np && { name: np.name, hhmm: np.hhmm, inTxt: fmtIn(np.at - Date.now()) },
       exam: ne && daysBetween(today(), ne.date) >= 0 && { t: ne.t, days: daysBetween(today(), ne.date) }, hijri: it.text, hol: it.hol && { name: it.hol.name, kind: it.hol.kind },
