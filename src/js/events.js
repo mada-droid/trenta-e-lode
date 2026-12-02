@@ -1,4 +1,4 @@
-/* Trenta e Lode: modal, quick add, catch-up plan, search, every click/change/submit handler, and boot. */
+/* Full Mark: modal, quick add, catch-up plan, search, every click/change/submit handler, and boot. */
 'use strict';
 
 // ─── Modal ───────────────────────────────────────────────────────────────
@@ -184,7 +184,7 @@ window.api.on('ai:progress', p => {
   if (!AIWAIT || AIWAIT.name !== p.name) return;
   AIWAIT.step = p.step; AIWAIT.detail = p.detail || '';
   if (aiAutoOpen()) aiAuto(); else if (p.step === 'login') { aiAuto(); } else { const l = $('#ai-listen-card'); if (l) l.innerHTML = aiListenHtml(); }
-  if (p.step === 'error') window.api.notify('Trenta e Lode', aiAutoLine());
+  if (p.step === 'error') window.api.notify('Full Mark', aiAutoLine());
 });
 window.api.on('ai:answer', async a => {
   if (!AIWAIT || AIWAIT.name !== a.name) return window.api.aiAnswerOk(a.name, false);
@@ -193,7 +193,7 @@ window.api.on('ai:answer', async a => {
   window.api.aiAnswerOk(a.name, ok);
   if (ok) {
     AIWAIT.step = 'done'; if (aiAutoOpen()) aiAuto();
-    window.api.notify('Trenta e Lode', `${sel.name}: ${aiName(AIWAIT.ai)} answered and your plan is updated.`);
+    window.api.notify('Full Mark', `${sel.name}: ${aiName(AIWAIT.ai)} answered and your plan is updated.`);
   }
 });
 function aiSteps() {
@@ -205,7 +205,7 @@ function aiSteps() {
         <div class="row"><button class="btn sm ghost" data-a="ai-folder">${ic('folder', 14)} Open the folder again</button></div></li>
       <li><b>Paste the instructions and send.</b> Click the chat box, press <kbd>Ctrl</kbd> <kbd>V</kbd>, then <kbd>Enter</kbd>.
         <div class="row"><button class="btn sm" data-a="ai-copy">Copy the instructions again</button><span class="small muted">Used Ctrl C on the files? Press this first: Ctrl C replaced the instructions on the clipboard.</span></div></li>
-      <li><b>Bring the answer back.</b> When ${n} has finished, press its <i>Copy</i> button (under the answer, or on the JSON block). Trenta e Lode reads it and updates your topics, videos, flashcards and plan.
+      <li><b>Bring the answer back.</b> When ${n} has finished, press its <i>Copy</i> button (under the answer, or on the JSON block). Full Mark reads it and updates your topics, videos, flashcards and plan.
         <div class="ai-listen" id="ai-listen">${aiListenHtml()}</div>
         <details><summary class="small">Or paste the answer here yourself</summary><form data-form="ai-import" class="grid" style="margin-top:8px"><textarea name="json" placeholder="The JSON the AI wrote (with or without the \`\`\`json fences)"></textarea><div class="row"><button class="btn pri">Import</button></div></form></details></li>
     </ol>
@@ -219,7 +219,7 @@ async function aiWatch() {
   aiWatch.busy = true;
   try {
     const t = await window.api.aiClip();
-    if (!t || t === aiWatch.last || t.length < 20 || t.includes('using the study app "Trenta e Lode"')) return;
+    if (!t || t === aiWatch.last || t.length < 20 || /using the study app "(Full Mark|Trenta e Lode)"/.test(t)) return;
     aiWatch.last = t;
     const d = parseAiJson(t);
     if (!d || typeof d !== 'object' || Array.isArray(d) || !['topics', 'plan', 'cards', 'videos'].some(k => d[k] && typeof d[k] === 'object')) return;
@@ -228,7 +228,7 @@ async function aiWatch() {
     if (await importAi(sel, t)) {
       AIWAIT = null;
       if (!$('#modal').classList.contains('hidden') && $('.ai-steps')) closeModal();
-      window.api.notify('Trenta e Lode', `${sel.name}: the AI’s answer was imported and your plan is updated.`);
+      window.api.notify('Full Mark', `${sel.name}: the AI’s answer was imported and your plan is updated.`);
     }
   } finally { aiWatch.busy = false; }
 }

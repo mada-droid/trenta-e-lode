@@ -1,4 +1,4 @@
-/* Trenta e Lode: first-run setup wizard and the interactive tutorial (coach marks). */
+/* Full Mark: first-run setup wizard and the interactive tutorial (coach marks). */
 'use strict';
 
 // ─── Setup wizard ────────────────────────────────────────────────────────
@@ -10,7 +10,7 @@ function onbRender() {
   const dots = `<div class="onb-steps">${steps.map((t, i) => `<span class="${i === ONB.step ? 'on' : i < ONB.step ? 'done' : ''}"><i>${i < ONB.step ? '✓' : i + 1}</i>${t}</span>`).join('')}</div>`;
   let body = '';
   if (ONB.step === 0) body = `
-    <div class="onb-hero"><img src="../build/icon.png" alt=""><div><h1>Welcome to Trenta e Lode</h1><p class="muted">A free study planner: your subjects, a plan built from your own files, Pomodoro with lofi focus, flashcards and mock exams${''} — plus prayer times for your city if you want them.</p></div></div>
+    <div class="onb-hero"><img src="../build/icon.png" alt=""><div><h1>Welcome to Full Mark</h1><p class="muted">A free study planner: your subjects, a plan built from your own files, Pomodoro with lofi focus, flashcards and mock exams${''} — plus prayer times for your city if you want them.</p></div></div>
     <label class="f">What should we call you? (optional)<input type="text" id="onb-name" value="${esc(s.name)}" placeholder="Your first name"></label>
     <div class="f">Theme<div class="seg big"><button class="${s.theme === 'light' ? 'on' : ''}" data-a="onb-theme" data-t="light">${ic('sun', 16)} Light</button><button class="${s.theme === 'dark' ? 'on' : ''}" data-a="onb-theme" data-t="dark">${ic('moon', 16)} Dark</button></div></div>
     <div class="f">Data folder (your files, AI requests, offline data)<div class="row"><code class="ell" style="flex:1">${esc(OFFL.hub)}</code><button class="btn sm" data-a="hub-change">Change…</button></div></div>`;

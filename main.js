@@ -1,6 +1,6 @@
-// Trenta e Lode: Electron main process.
+// Full Mark: Electron main process.
 // - App state as JSON in userData.
-// - A data folder (default: Documents\Trenta e Lode) holds everything the student owns or downloads:
+// - A data folder (default: Documents\Full Mark) holds everything the student owns or downloads:
 //     Subjects\<subject>\<topic>\…   files uploaded from the Materials page (+ subject.json written by an AI)
 //     Requests\                     requests prepared for Claude / ChatGPT / Gemini
 //     Offline\                      prayer table, adhkar and Qur'an passages downloaded once
@@ -26,11 +26,16 @@ app.setAppUserModelId('io.github.trentaelode');
 protocol.registerSchemesAsPrivileged([{ scheme: 'tlstream', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, bypassCSP: true } }]);
 // One copy of the app at a time: opening it again brings the running one back (it may be hidden in the tray).
 if (!process.env.TL_SHOT && !app.requestSingleInstanceLock()) app.exit(0);
-// Own settings folder (does not clash with other apps named "Trenta e Lode"); TL_USERDATA isolates test runs.
+// Own settings folder (the app was called "Trenta e Lode" before 1.7.0: the folder keeps that name so nothing is lost); TL_USERDATA isolates test runs.
 app.setPath('userData', process.env.TL_USERDATA || path.join(app.getPath('appData'), 'trenta-e-lode'));
 const STATE = () => path.join(app.getPath('userData'), 'state.json');
 const POPSTATE = () => path.join(app.getPath('userData'), 'popup-state.json');
-const DEFAULT_HUB = () => process.env.TL_HUB || path.join(app.getPath('documents'), 'Trenta e Lode');
+// The default data folder: the one made by the app when it was called "Trenta e Lode" if it is there, else "Full Mark".
+const DEFAULT_HUB = () => {
+  if (process.env.TL_HUB) return process.env.TL_HUB;
+  const old = path.join(app.getPath('documents'), 'Trenta e Lode');
+  return fs.existsSync(old) ? old : path.join(app.getPath('documents'), 'Full Mark');
+};
 // Where the background videos are published (GitHub release assets of this repository).
 const REPO = (PKG.repository && PKG.repository.url || '').replace(/^git\+/, '').replace(/\.git$/, '');
 const MEDIA_BASE = REPO + '/releases/download/backgrounds-v1/';
@@ -117,7 +122,7 @@ function createWindow() {
     show: !hidden,
     ...sizeFor(screen.getDisplayNearestPoint(screen.getCursorScreenPoint())), minWidth: 380, minHeight: 300,
     ...(FRAMELESS ? { frame: false } : {}), backgroundColor: '#171614',
-    title: 'Trenta e Lode', icon: ICON, autoHideMenuBar: true,
+    title: 'Full Mark', icon: ICON, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
@@ -164,7 +169,7 @@ app.whenReady().then(() => {
   createWindow();
   makeTray();
   if (!process.env.TL_SHOT && !STORE) UPD.start();
-  if (win && !win.isVisible() && !process.env.TL_SHOT && Notification.isSupported()) new Notification({ title: `Trenta e Lode updated to ${PKG.version}`, body: 'It is still running in the hidden icons next to the clock.', icon: ICON }).show();
+  if (win && !win.isVisible() && !process.env.TL_SHOT && Notification.isSupported()) new Notification({ title: `Full Mark updated to ${PKG.version}`, body: 'It is still running in the hidden icons next to the clock.', icon: ICON }).show();
   screen.on('display-added', refit);
   screen.on('display-removed', refit);
   if (!process.env.TL_SHOT) { setInterval(scheduleReminders, 15000); setTimeout(scheduleReminders, 8000); }
@@ -178,7 +183,7 @@ function makeTray() {
   if (tray || process.env.TL_SHOT) return;
   try {
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 32, height: 32, quality: 'best' }));
-    tray.setToolTip('Trenta e Lode');
+    tray.setToolTip('Full Mark');
     tray.on('click', restoreMain);
     trayMenu();
   } catch (e) { logLine('tray', String(e)); }
@@ -188,17 +193,17 @@ function trayMenu() {
   if (!tray) return;
   const running = !!(status.pomo && status.pomo.running); trayRunning = running;
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open Trenta e Lode', click: restoreMain },
+    { label: 'Open Full Mark', click: restoreMain },
     { label: running ? 'Pause the timer' : 'Start the timer', click: () => win && win.webContents.send('cmd', 'toggle') },
     { label: 'Music on / off', click: () => win && win.webContents.send('cmd', 'lofi') },
     { type: 'separator' },
-    { label: 'Quit Trenta e Lode', click: () => { quitting = true; app.quit(); } },
+    { label: 'Quit Full Mark', click: () => { quitting = true; app.quit(); } },
   ]));
 }
 function trayStatus() {
   if (!tray || !status.pomo) return;
   const p = status.pomo;
-  tray.setToolTip(`Trenta e Lode · ${p.label} ${p.txt}${p.running ? '' : ' (paused)'}${status.lofi && status.lofi.on ? ' · ♫ ' + status.lofi.name : ''}`.slice(0, 127));
+  tray.setToolTip(`Full Mark · ${p.label} ${p.txt}${p.running ? '' : ' (paused)'}${status.lofi && status.lofi.on ? ' · ♫ ' + status.lofi.name : ''}`.slice(0, 127));
   if (trayRunning !== !!p.running) trayMenu();
 }
 // The first time the window is closed, say where the app went.
@@ -206,7 +211,7 @@ function trayTip() {
   const f = path.join(app.getPath('userData'), 'tray-tip.json');
   if (fs.existsSync(f)) return;
   try { fs.writeFileSync(f, '{"shown":true}'); } catch { /* ignore */ }
-  if (Notification.isSupported()) new Notification({ title: 'Trenta e Lode is still running', body: 'Your timer, music and reminders keep going. Find it in the hidden icons next to the clock; right-click it to quit.', icon: ICON }).show();
+  if (Notification.isSupported()) new Notification({ title: 'Full Mark is still running', body: 'Your timer, music and reminders keep going. Find it in the hidden icons next to the clock; right-click it to quit.', icon: ICON }).show();
 }
 
 const pad = n => String(n).padStart(2, '0');
@@ -216,7 +221,7 @@ function writeJson(f, o) { fs.mkdirSync(path.dirname(f), { recursive: true }); c
 const safe = s => String(s).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Misc';
 async function getText(url, opts = {}) {
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), opts.timeout || 15000);
-  try { const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) TrentaELode/' + PKG.version, ...(opts.headers || {}) }, signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url); return await r.text(); }
+  try { const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) FullMark/' + PKG.version, ...(opts.headers || {}) }, signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url); return await r.text(); }
   finally { clearTimeout(to); }
 }
 const getJson = async (url, opts) => JSON.parse(await getText(url, opts));
@@ -553,7 +558,7 @@ ipcMain.handle('folder:open', (_e, which) => { const f = path.resolve(hub, which
 
 // ─── World radio (radio-browser.info: a free, open directory of internet radio stations) ───
 const RB = ['https://all.api.radio-browser.info', 'https://de1.api.radio-browser.info', 'https://de2.api.radio-browser.info', 'https://fi1.api.radio-browser.info'];
-const RB_UA = `TrentaELode/${PKG.version}`;
+const RB_UA = `FullMark/${PKG.version}`;
 let rbAt = 0, rbCountries = null;
 async function rb(q) {
   for (let k = 0; k < RB.length; k++) {
@@ -769,7 +774,7 @@ ipcMain.handle('ai:request', async (_e, r) => {
   const guide = fs.readFileSync(path.join(__dirname, 'src', 'data', 'AI-GUIDE.md'), 'utf8');
   const schema = guide.slice(guide.indexOf('## The subject.json format'));
   const md = [
-    `# Request: ${r.subject}`, '', `Created on ${n.toLocaleString('en-GB')} by the Trenta e Lode app.`, '',
+    `# Request: ${r.subject}`, '', `Created on ${n.toLocaleString('en-GB')} by the Full Mark app.`, '',
     `Subject folder: \`${subjDir}\``, '', `Today: ${isoDay(n)}${r.exam ? ` · exam date: ${r.exam}` : ''} · daily goal across all subjects: ${r.dailyGoal} Pomodoros of ${r.focus} min · preferred video language: ${r.lang}.`, '',
     '## Files to process', ...(r.files.length ? r.files.map(f => `- \`${f}\``) : ['- (no new files)']), '',
     r.note ? '## Notes from the student\n\n' + r.note + '\n' : '',
@@ -804,7 +809,7 @@ ipcMain.handle('ai:request', async (_e, r) => {
       }
     }
     prompt = [
-      `I am a university student using the study app "Trenta e Lode". Please turn my course material for the subject "${r.subject}" into study data for the app.`,
+      `I am a university student using the study app "Full Mark". Please turn my course material for the subject "${r.subject}" into study data for the app.`,
       '',
       !lines.length ? 'I have no files for this request: work from my notes below.'
         : via === 'auto' ? 'My course files are attached to this message, combined by type. This is what each attachment contains. In "processed" and in the "f" fields of "resources" use the original paths written here, and give page numbers of the original file (not of the combined one):'
@@ -883,7 +888,7 @@ function setOverlayStyle(st) {
 }
 function overlayMenu(w) {
   const st = overlayStyle();
-  Menu.buildFromTemplate([{ label: 'Open Trenta e Lode', click: restoreMain }, { label: 'Focus mode (full screen)', click: () => { restoreMain(); win.webContents.send('cmd', 'zen'); } },
+  Menu.buildFromTemplate([{ label: 'Open Full Mark', click: restoreMain }, { label: 'Focus mode (full screen)', click: () => { restoreMain(); win.webContents.send('cmd', 'zen'); } },
     { type: 'separator' },
     { label: 'Dynamic notch at the top', type: 'radio', checked: st === 'notch', click: () => setOverlayStyle('notch') },
     { label: 'Bubble on the right edge', type: 'radio', checked: st === 'bubble', click: () => setOverlayStyle('bubble') },

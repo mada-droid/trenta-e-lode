@@ -1,6 +1,6 @@
-# Trenta e Lode: data folder guide for AI assistants
+# Full Mark: data folder guide for AI assistants
 
-This folder is the data folder of the desktop app **Trenta e Lode** (a study planner). The app copies this file here as `CLAUDE.md` so that Claude Code knows what to do; ChatGPT, Gemini and claude.ai receive the same instructions inside the prompt the app copies to the clipboard.
+This folder is the data folder of the desktop app **Full Mark** (a study planner). The app copies this file here as `CLAUDE.md` so that Claude Code knows what to do; ChatGPT, Gemini and claude.ai receive the same instructions inside the prompt the app copies to the clipboard.
 
 ## Contents
 

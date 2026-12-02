@@ -1,4 +1,4 @@
-/* Trenta e Lode: navigation and every page of the app. */
+/* Full Mark: navigation and every page of the app. */
 'use strict';
 
 // ─── Navigation ──────────────────────────────────────────────────────────
@@ -625,10 +625,10 @@ let UPD_HIDE = false; // the banner can be closed for this session; it comes bac
 function updBanner() {
   const u = UPDST;
   if (UPD_HIDE || !u || (!['available', 'downloading', 'ready'].includes(u.state) && !(u.state === 'error' && u.latest))) return '';
-  const msg = u.state === 'ready' ? `Trenta e Lode ${esc(u.latest)} is ready. Restart the app to finish updating.`
-    : u.state === 'downloading' ? `Downloading Trenta e Lode ${esc(u.latest)}… ${u.progress || 0}%`
+  const msg = u.state === 'ready' ? `Full Mark ${esc(u.latest)} is ready. Restart the app to finish updating.`
+    : u.state === 'downloading' ? `Downloading Full Mark ${esc(u.latest)}… ${u.progress || 0}%`
     : u.state === 'error' ? `The update to version ${esc(u.latest)} did not finish.`
-    : `Trenta e Lode ${esc(u.latest)} is available. You have version ${esc(u.current)}.`;
+    : `Full Mark ${esc(u.latest)} is available. You have version ${esc(u.current)}.`;
   return `<div class="upd-banner" id="upd-banner"><span class="upd-ic">⬆</span><span>${msg}</span><span class="sp"></span><button type="button" class="btn sm" data-a="update-notes">What’s new</button>${updActions(true)}<button type="button" class="x" data-a="update-hide" title="Hide until the app is opened again">×</button></div>`;
 }
 function contentCard() {
@@ -769,7 +769,7 @@ V.settings = () => {
       <label class="f">Language of the videos an AI should look for<input type="text" name="videoLang" value="${esc(s.videoLang)}"></label>
       <label class="f">New flashcards per day<input type="number" name="newCardsPerDay" min="0" max="50" value="${s.newCardsPerDay}"></label>
       <label class="f">When minimised, show<select name="notchStyle"><option value="notch" ${s.notchStyle === 'notch' ? 'selected' : ''}>The dynamic notch at the top of the screen</option><option value="bubble" ${s.notchStyle === 'bubble' ? 'selected' : ''}>A glossy bubble on the right edge (takes the colours of your desktop)</option><option value="off" ${s.notchStyle === 'off' ? 'selected' : ''}>Nothing (minimise to the taskbar)</option></select></label>
-      ${APPINFO.canAutostart ? `<label class="row"><input type="checkbox" name="autostart" ${s.autostart ? 'checked' : ''}> Start Trenta e Lode when I sign in to the computer</label>` : ''}
+      ${APPINFO.canAutostart ? `<label class="row"><input type="checkbox" name="autostart" ${s.autostart ? 'checked' : ''}> Start Full Mark when I sign in to the computer</label>` : ''}
       <label class="row"><input type="checkbox" name="closeToTray" ${s.closeToTray !== false ? 'checked' : ''}> Keep running in the hidden icons when I close the window <span class="small muted">— the timer, music and reminders keep going; quit from the tray icon</span></label>
       <label class="row"><input type="checkbox" name="sayingReminders" ${s.sayingReminders ? 'checked' : ''}> Show morning and evening saying reminders</label>
       <h2 style="margin:8px 0 0">Updates</h2>
@@ -787,7 +787,7 @@ V.settings = () => {
       <div class="row"><code class="ell" style="flex:1">${esc(OFFL.hub)}</code><button class="btn sm ghost" data-a="open-folder" data-k="">Open</button><button class="btn sm" data-a="hub-change">Change…</button></div></div>
     <div class="card grid"><h2 style="margin:0">Help and backup</h2>
       <div class="row wrap"><button class="btn sm" data-a="tour">${ic('spark', 14)} Replay the tutorial</button><button class="btn sm" data-a="onboarding">Run the setup again</button><button class="btn sm" data-a="backup">💾 Export a backup</button></div>
-      <div class="small muted">Trenta e Lode is free and open source (MIT). <a href="#" data-a="ext" data-u="${esc(REPO_URL)}">Source code, updates and issues on GitHub</a>.</div></div>
+      <div class="small muted">Full Mark is free and open source (MIT). <a href="#" data-a="ext" data-u="${esc(REPO_URL)}">Source code, updates and issues on GitHub</a>.</div></div>
   </div>`;
 };
 let REPO_URL = 'https://github.com/';

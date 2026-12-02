@@ -1,4 +1,4 @@
-/* Trenta e Lode · layout and components. Colours come from theme.css (Scuro / Chiaro). */
+/* Full Mark · layout and components. Colours come from theme.css (Scuro / Chiaro). */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 /* Frameless window (Windows): the main process rounds its corners with a window shape; this draws a faint edge along them. */

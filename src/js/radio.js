@@ -1,4 +1,4 @@
-/* Trenta e Lode: World radio. An interactive map of the live radio stations of every country (radio-browser.info,
+/* Full Mark: World radio. An interactive map of the live radio stations of every country (radio-browser.info,
    a free and open directory). Countries are shaded by how many stations they have; the dots are the most listened
    stations with a known location. Click a country for its stations, a dot to listen, scroll to zoom, drag to move.
    A station plays as a lofi source ("World radio"), so the Pomodoro music button and full screen control it. */

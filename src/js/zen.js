@@ -1,4 +1,4 @@
-/* Trenta e Lode: full-screen focus mode ("zen").
+/* Full Mark: full-screen focus mode ("zen").
    Offline music → one of the animated 120 s scenes (downloaded once into DataFolder/Media).
    YouTube live radio → the live stream itself fills the screen (the same warm player, so it is instant). */
 'use strict';
@@ -59,7 +59,7 @@ function zenBuild() {
       <div class="z-in"><div id="z-mode"></div><div id="z-time"></div><div id="z-task" class="ell"></div></div></div>
     <div class="z-side z-left" id="z-left"></div><div class="z-side z-right" id="z-right"></div>
     <div class="z-bar"><button class="zb" data-a="pomo-toggle" id="z-toggle"></button><button class="zb sm" data-a="pomo-skip" title="Skip">${ic('skip', 18)}</button><button class="zb sm" data-a="lofi-toggle-z" title="Music">${ic('music', 18)}</button>${yt ? '' : `<button class="zb sm" data-a="zen-bg" title="Change scene: ${esc(bg.t)}">${ic('image', 18)}</button>`}<button class="zb sm" data-a="zen-off" title="Exit (Esc)">${ic('x', 18)}</button></div>
-    <div class="z-brand"><span class="logo-s"></span>Trenta e Lode · Focus${yt ? ' · ' + esc(lofiName()) : ' · ' + esc(bg.t)}</div>`;
+    <div class="z-brand"><span class="logo-s"></span>Full Mark · Focus${yt ? ' · ' + esc(lofiName()) : ' · ' + esc(bg.t)}</div>`;
   const v = $('#zv'); if (v) v.addEventListener('error', () => z.classList.add('novideo'));
   if (!yt && !have && bg.f) bgDownload(bg.f);
   zenPanels(); zenLayout(); tick(); zenWake();

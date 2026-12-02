@@ -1,4 +1,4 @@
-/* Trenta e Lode: the small player under the menu (the same place as the YouTube lofi radio).
+/* Full Mark: the small player under the menu (the same place as the YouTube lofi radio).
    It plays, one thing at a time:
    - the offline lofi (track name and a live visualiser),
    - "My playlist": your own music / video files and YouTube links (Pomodoro → Lofi music),

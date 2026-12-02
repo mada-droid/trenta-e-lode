@@ -1,6 +1,6 @@
 # Third-party notices
 
-Trenta e Lode itself is released under the MIT license (see `LICENSE`). It uses or connects to the following:
+Full Mark itself is released under the MIT license (see `LICENSE`). It uses or connects to the following:
 
 ## Bundled
 

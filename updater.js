@@ -1,4 +1,4 @@
-// updater.js — keeps Trenta e Lode up to date from the GitHub releases.
+// updater.js — keeps Full Mark up to date from the GitHub releases.
 // • "Install updates automatically": a newer version is downloaded in the background and installed
 //   when the app closes (installer builds; the portable .exe cannot update itself, so it gets a link).
 // • "Tell me when a new version is available": a popup offers to update now (or says the update is
@@ -28,7 +28,7 @@ module.exports = function createUpdater({ getPrefs, showPopup, send, repo, log =
   function popup(kind, force) {
     if (!force && (getPrefs().updateNotify === false || Date.now() - lastPopup < 30 * 60e3)) return;
     lastPopup = Date.now();
-    showPopup({ type: 'update', kind, name: `Trenta e Lode ${st.latest}`, version: st.latest, current, notes: st.notes, canInstall: canInstall() && st.state !== 'error' });
+    showPopup({ type: 'update', kind, name: `Full Mark ${st.latest}`, version: st.latest, current, notes: st.notes, canInstall: canInstall() && st.state !== 'error' });
   }
 
   if (au) {
@@ -43,7 +43,7 @@ module.exports = function createUpdater({ getPrefs, showPopup, send, repo, log =
   }
 
   async function latestRelease() {
-    const r = await net.fetch(`https://api.github.com/repos/${repoPath}/releases/latest`, { headers: { 'User-Agent': 'Trenta-e-Lode-updater', Accept: 'application/vnd.github+json' } });
+    const r = await net.fetch(`https://api.github.com/repos/${repoPath}/releases/latest`, { headers: { 'User-Agent': 'Full-Mark-updater', Accept: 'application/vnd.github+json' } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     return { version: String(j.tag_name || '').replace(/^v/, ''), url: j.html_url, notes: plain(j.body) };

@@ -1,4 +1,4 @@
-/* Trenta e Lode: mock exams you answer in the app, "Needs repetition", and the history of the notes sent to an AI.
+/* Full Mark: mock exams you answer in the app, "Needs repetition", and the history of the notes sent to an AI.
    Mock exams: multiple choice and short answers are checked by the app when you hand in; written exercises are
    graded by you against the model solution. Every question you get wrong goes to the Mistakes log by itself.
    Besides the AI's mocks there are quick quizzes built from your flashcards, from the follow-up questions of the
