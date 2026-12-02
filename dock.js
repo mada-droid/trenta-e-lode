@@ -8,8 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 
-const W = 420, H = 300, B = 76, M = 14;          // window, bubble size, gap from the screen edge
-const PW = 300, PH = 188;                         // the panel that opens on hover
+const W = 460, H = 320, B = 88, M = 14;          // window, bubble size, gap from the screen edge
+const PW = 322, PH = 222;                         // the panel that opens on hover (it sits 16 px from the bubble)
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hex = c => '#' + c.map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
@@ -87,7 +87,7 @@ async function desktopTint(pos) {
 module.exports = function createDock({ preload, html, lang = 'en', onCmd, onMenu, onPos, theme = () => 'dark' }) {
   let sentTheme = null;
   const sendTheme = () => { const t = theme() === 'light' ? 'light' : 'dark'; if (t !== sentTheme && w && !w.isDestroyed()) { sentTheme = t; w.webContents.send('dock:theme', t); } };
-  let w = null, poll = null, over = false, open = false, drag = null, tint = null, tintAt = 0, status = {};
+  let w = null, poll = null, over = false, open = false, drag = null, tint = null, tintAt = 0, status = {}, glassOn = false;
   let side = 'right', bx = W - M - B / 2, by = H / 2, py = (H - PH) / 2, sentLay = ''; // bubble centre and panel top inside the window
   let cx = null, cy = null;                                                              // bubble centre on the screen
   const POS = () => path.join(app.getPath('userData'), 'bubble.json');
@@ -141,7 +141,7 @@ module.exports = function createDock({ preload, html, lang = 'en', onCmd, onMenu
       const p = screen.getCursorScreenPoint(), b = w.getBounds(), x = p.x - b.x, y = p.y - b.y;
       if (drag) { place(drag.cx0 + p.x - drag.x0, drag.cy0 + p.y - drag.y0, true); return; }
       const onBubble = Math.abs(x - bx) <= B / 2 + 3 && Math.abs(y - by) <= B / 2 + 3;
-      const px0 = side === 'right' ? W - M - B - 14 - PW : 0, px1 = side === 'right' ? W : M + B + 14 + PW;
+      const px0 = side === 'right' ? W - M - B - 16 - PW : 0, px1 = side === 'right' ? W : M + B + 16 + PW;
       const onPanel = open && x >= px0 && x <= px1 && y >= py - 4 && y <= py + PH + 4;
       setOver(onBubble || onPanel);
       if (onBubble && !open) { enterAt ||= Date.now(); if (Date.now() - enterAt > 260) setOpen(true); } else if (!onBubble) enterAt = 0;
@@ -159,10 +159,12 @@ module.exports = function createDock({ preload, html, lang = 'en', onCmd, onMenu
       sentTheme = null; sentLay = '';
       place(p.x, p.y);
       w.loadFile(html, { query: { lang } });
-      w.webContents.once('did-finish-load', async () => { sentLay = ''; sendLayout(); sendTheme(); w.webContents.send('status', status); await refreshTint(true); w.showInactive(); track(); });
-    } else { place(p.x, p.y); sendTheme(); w.webContents.send('status', status); w.showInactive(); track(); refreshTint(false); }
+      w.webContents.once('did-finish-load', async () => { sentLay = ''; sendLayout(); sendTheme(); w.webContents.send('notch:glass', glassOn); w.webContents.send('status', status); await refreshTint(true); w.showInactive(); track(); });
+    } else { open = false; w.webContents.send('dock:open', false); place(p.x, p.y); sendTheme(); w.webContents.send('status', status); w.showInactive(); track(); refreshTint(false); }
   }
-  function hide() { if (w && !w.isDestroyed()) w.hide(); setOver(false); open = false; drag = null; }
+  // Hiding closes the panel on the page too: otherwise, shown again, the page still drew the panel open while this side
+  // thought it closed, and the window let clicks on the panel fall through to the desktop (its buttons did nothing).
+  function hide() { setOpen(false); if (w && !w.isDestroyed()) w.hide(); setOver(false); drag = null; }
   const visible = () => !!(w && !w.isDestroyed() && w.isVisible());
   const from = e => w && !w.isDestroyed() && e.sender === w.webContents;
   const { ipcMain } = require('electron');
@@ -181,6 +183,8 @@ module.exports = function createDock({ preload, html, lang = 'en', onCmd, onMenu
     show, hide, visible,
     status(s) { status = s; if (visible()) { sendTheme(); w.webContents.send('status', s); } },
     pulse() { if (visible()) w.webContents.send('pulse'); },
+    // Almost transparent (the same choice as the notch's).
+    glass(on) { glassOn = !!on; if (w && !w.isDestroyed()) w.webContents.send('notch:glass', glassOn); },
     // Back to the middle of the right edge (from the right-click menu, if the bubble ends up somewhere awkward).
     home() { try { fs.unlinkSync(POS()); } catch { /* none saved */ } if (visible()) { const h = home(); place(h.x, h.y); refreshTint(true); } },
     win: () => w,

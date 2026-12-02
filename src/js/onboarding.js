@@ -31,7 +31,7 @@ function onbRender() {
     ${islamicOn() ? `<form class="row" data-form="onb-geo" style="margin-top:14px"><input type="text" name="q" placeholder="Search your city…" style="flex:1" required><button class="btn sm pri">Search</button></form>
       <div class="onb-geo">${ONB.geo.map((g, i) => `<button class="geo-row ${ONB.pick === g ? 'on' : ''}" data-a="onb-geo-pick" data-i="${i}">📍 <b>${esc(g.name)}</b> <span class="muted">${esc(g.region)}</span></button>`).join('')}</div>
       ${s.location ? `<div class="small" style="margin-top:8px">✓ <b>${esc(s.location.name)}</b> · ${esc(METHODS[s.location.method] || s.location.method)} (you can change the method in Prayers)</div>` : ''}
-      <div class="row" style="margin-top:14px"><button class="btn sm" data-a="content-dl">Download adhkar & Qur’an passages (≈ 5 MB)</button><span id="dl-prog" class="small muted">${esc(ONB.dl)}</span></div>` : ''}`;
+      <div class="row" style="margin-top:14px"><button class="btn sm" data-a="content-dl">Download adhkar, duʿāʾ & Qur’an passages (≈ 10 MB)</button><span id="dl-prog" class="small muted">${esc(ONB.dl)}</span></div>` : ''}`;
   if (ONB.step === 3) body = `
     <h2>You are ready${s.name ? ', ' + esc(s.name) : ''}!</h2>
     <ol class="onb-how"><li><b>Materials</b>: upload your files, one folder per topic.</li><li>Press <b>Reload</b>: the app builds your plan, tasks and calendar until the exam.</li><li>Optional: <b>Ask an AI</b> (Claude, ChatGPT or Gemini) for topics, YouTube videos and flashcards.</li><li>Study with the <b>Pomodoro</b>, tick tasks off, and see them in <b>Completed</b>.</li></ol>

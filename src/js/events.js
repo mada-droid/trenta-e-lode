@@ -427,6 +427,13 @@ document.addEventListener('click', async e => {
     case 'pop-test': window.api.testPopup(d.k); break;
     case 'pm': { const [y, m] = (sub.month || today().slice(0, 7)).split('-').map(Number); sub.month = +d.d === 0 ? today().slice(0, 7) : iso(new Date(y, m - 1 + +d.d, 1)).slice(0, 7); render(); break; }
     case 'atab': sub.atab = d.k; render(); break;
+    case 'acat': sub.acat = d.k; render(); break;
+    case 'dua-dl': {
+      el.disabled = true; const pr = () => $('#dl-prog'); if (pr()) pr().textContent = 'Starting…';
+      const r = await window.api.contentDownload(['duas']);
+      OFFL = { ...OFFL, ...(await window.api.offline()) };
+      toast(r.error ? 'Stopped: ' + r.error : `✓ ${r.duas || 0} duʿāʾ saved`); render(); break;
+    }
     case 'dhikr-open': { const x = OFFL.adhkar.find(y => y.id === d.id); modal(`<h2>${esc(x.title)}</h2><div class="dhikr-img"><img src="${OFFL.hubUrl}/Offline/${x.img}" alt=""></div>${x.translit ? `<p class="small"><b>Pronunciation:</b> ${esc(x.translit)}</p>` : ''}${x.meaning ? `<p class="small"><b>Meaning:</b> ${esc(x.meaning)}</p>` : ''}${x.virtue ? `<p class="small muted"><b>Virtue:</b> ${esc(x.virtue)}</p>` : ''}<p class="small faint">${esc(x.ref || '')} · duasrevival.com</p><div class="row"><button class="btn pri" data-a="modal-close">Close</button></div>`); break; }
     case 'geo-pick': sub.geoPick = sub.geo[+d.i]; render(); break;
     case 'geo-save': { const g = sub.geoPick; await setLocation(g, $('#geo-method').value, $('#geo-madhab').value); sub.geo = []; sub.geoPick = null; topbar(); render(); break; }
@@ -434,9 +441,9 @@ document.addEventListener('click', async e => {
     case 'islamic-on': S.settings.islamic = true; save(); sendPrefs(); topbar(); render(); break;
     case 'content-dl': {
       el.disabled = true; const pr = () => $('#dl-prog'); if (pr()) pr().textContent = 'Starting…';
-      const r = await window.api.contentDownload(['verses', 'adhkar']);
+      const r = await window.api.contentDownload(['verses', 'adhkar', 'duas']);
       OFFL = { ...OFFL, ...(await window.api.offline()) };
-      ONB.dl = r.error ? 'Stopped: ' + r.error : `✓ ${r.adhkar || 0} adhkar and ${r.verses || 0} Qur’an passages saved`;
+      ONB.dl = r.error ? 'Stopped: ' + r.error : `✓ ${r.adhkar || 0} adhkar, ${r.duas || 0} duʿāʾ and ${r.verses || 0} Qur’an passages saved`;
       toast(ONB.dl); if (!$('#onb').classList.contains('hidden')) onbRender(); else render(); break;
     }
     // materials
@@ -514,6 +521,12 @@ function settingsAuto(e) {
 }
 document.addEventListener('change', settingsAuto);
 document.addEventListener('input', settingsAuto);
+// Puts choices changed from outside back into the Settings form (if it is open), without redrawing the page.
+function settingsSync() {
+  const f = document.querySelector('form[data-form="settings"]'); if (!f) return;
+  if (f.elements.notchStyle) f.elements.notchStyle.value = S.settings.notchStyle;
+  if (f.elements.notchGlass) f.elements.notchGlass.checked = !!S.settings.notchGlass;
+}
 function settingsSaved() {
   const ok = $('#set-saved'); if (!ok) return;
   ok.textContent = "Saved ✓"; ok.classList.add('on'); clearTimeout(ok._t);
@@ -639,8 +652,9 @@ window.api.on('cmd', c => {
   if (c === 'lofi') lofiToggle();
   if (c === 'zen') zenOn();
   if (c === 'pause-on-close' && P.running) { pPause(); toast('Pomodoro paused'); }
-  if (String(c).startsWith('notch-glass:')) { S.settings.notchGlass = c.endsWith('1'); save(); if (view === 'settings') render(); }
-  if (String(c).startsWith('notch-style:')) { S.settings.notchStyle = c.slice(12); S.settings.notch = S.settings.notchStyle !== 'off'; save(); sendPrefs(); if (view === 'settings') render(); }
+  // Choices made from the notch's or the bubble's own buttons: Settings follow at once (even while the window is hidden).
+  if (String(c).startsWith('notch-glass:')) { S.settings.notchGlass = c.endsWith('1'); save(); settingsSync(); }
+  if (String(c).startsWith('notch-style:')) { S.settings.notchStyle = c.slice(12); S.settings.notch = S.settings.notchStyle !== 'off'; save(); sendPrefs(); settingsSync(); }
   if (c === 'zen-exit' && zen) { zen = false; document.body.classList.remove('zen', 'zen-yt'); $('#zen').innerHTML = ''; radioCover(); render(); }
 });
 // Frameless window (Windows): our own buttons, drag by the top bar, double-click to maximise.

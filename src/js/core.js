@@ -121,7 +121,7 @@ function save() {
 function sendPrefs() {
   const s = S.settings;
   window.api.prefs({ theme: s.theme, notch: s.notchStyle !== 'off', notchStyle: s.notchStyle, hub: OFFL.hub, islamic: s.islamic, location: s.location, prayerPopups: s.prayerPopups, prayers: s.prayers, prayerSound: s.prayerSound,
-    adhkar: s.adhkar, adhkarEvery: s.adhkarEvery, verses: s.verses, dndSim: s.dndSim, hijriOffset: s.hijriOffset, holidayPopups: s.holidayPopups, autostart: !!s.autostart,
+    adhkar: s.adhkar, duas: s.duas !== false, adhkarEvery: s.adhkarEvery, verses: s.verses, dndSim: s.dndSim, hijriOffset: s.hijriOffset, holidayPopups: s.holidayPopups, autostart: !!s.autostart,
     sayingReminders: s.sayingReminders, autoUpdate: s.autoUpdate !== false, updateNotify: s.updateNotify !== false, closeToTray: s.closeToTray === true, notchGlass: !!s.notchGlass });
 }
 const islamicOn = () => S.settings.islamic !== false;

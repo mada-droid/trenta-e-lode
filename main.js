@@ -44,7 +44,7 @@ let hub = null;
 const DailySayings = require('./src/data/sayings.js');
 let prefs = {
   theme: 'dark', notch: true, notchStyle: 'notch', islamic: true, prayerPopups: true, prayers: { dhuhr: true, asr: true, maghrib: true, isha: true }, prayerSound: true,
-  adhkar: true, adhkarEvery: 10, verses: true, dndSim: true, hijriOffset: 0, holidayPopups: true, location: null, autostart: false,
+  adhkar: true, duas: true, adhkarEvery: 10, verses: true, dndSim: true, hijriOffset: 0, holidayPopups: true, location: null, autostart: false,
   autoUpdate: true, updateNotify: true, closeToTray: false,
 };
 let quitting = false, tray = null;
@@ -381,6 +381,7 @@ ipcMain.handle('content:download', async (e, what = ['adhkar', 'verses']) => {
   try {
     if (what.includes('verses')) res.verses = await downloadVerses(send);
     if (what.includes('adhkar')) res.adhkar = await downloadAdhkar(send);
+    if (what.includes('duas')) res.duas = await downloadDuas(send);
   } catch (err) { res.error = String(err.message || err); }
   dlBusy = false; loadOffline();
   return res;
@@ -401,6 +402,58 @@ async function downloadVerses(send) {
   }
   writeJson(path.join(hub, 'Offline', 'quran-passages.json'), { meta: { arabic: 'Uthmani script, api.quran.com', translation: 'Saheeh International (api.quran.com, translation 20)', generated: isoDay(new Date()) }, verses: out });
   return out.length;
+}
+// The everyday duʿāʾ: duasrevival.com's Supplications by theme, plus the short dhikr of its "Instant Spiritual Millionaire".
+// Only the cards drawn like the morning and evening adhkar are kept (white card, black Arabic, coloured title): a few pages
+// use framed or photographic pictures, and articles without a dhikr to recite are skipped. Added to adhkar.json with when: 'dua'.
+const DUA_CATS = ['forgiveness', 'mercy', 'help', 'protection', 'taqwa', 'health', 'wealth', 'marriage', 'dhikr'];
+function whiteCard(buf) {
+  const img = nativeImage.createFromBuffer(buf); if (img.isEmpty()) return false;
+  const s = img.resize({ width: 320, quality: 'good' }), { width: w, height: h } = s.getSize(), px = s.toBitmap(); // BGRA
+  let edge = 0, edgeW = 0, all = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4, white = Math.min(px[i], px[i + 1], px[i + 2]) > 235 || px[i + 3] < 20;
+    if (white) all++;
+    if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) { edge++; if (white) edgeW++; }
+  }
+  return edgeW / edge >= 0.93 && all / (w * h) >= 0.5; // the white frame is what tells the two styles apart
+}
+async function downloadDuas(send) {
+  const base = 'https://www.duasrevival.com', file = path.join(hub, 'Offline', 'adhkar.json');
+  const j = readJson(file) || { meta: {}, adhkar: [] };
+  if (!j.adhkar.some(a => a.when !== 'dua')) throw new Error('Download the adhkar first.');
+  fs.mkdirSync(path.join(hub, 'Offline', 'adhkar'), { recursive: true });
+  const have = new Set(j.adhkar.map(a => a.id)), imgs = new Set(j.adhkar.filter(a => a.when !== 'dua').map(a => a.img));
+  let added = 0;
+  for (const cat of DUA_CATS) {
+    const list = cat === 'dhikr' ? '/instant-spiritual-millionaire' : '/supplications/' + cat;
+    let links = [];
+    try { const html = await getText(base + list); links = [...new Set([...html.matchAll(new RegExp(`href="/?(${list.slice(1)}/[a-z0-9-]+)"`, 'g'))].map(m => '/' + m[1]))]; } catch { continue; }
+    for (let i = 0; i < links.length; i++) {
+      send('Duʿāʾ · ' + cat, i + 1, links.length);
+      const id = 'dua_' + links[i].split('/').pop();
+      if (have.has(id)) continue;
+      try {
+        const p = await getText(base + links[i]);
+        const title = stripTags((p.match(/<h1>(.*?)<\/h1>/s) || [])[1]);
+        const tag = (p.match(/<img[^>]*id="post-img"[^>]*>/) || [])[0] || '', img = (tag.match(/(?:data-)?src="([^"]+)"/) || [])[1];
+        const field = k => stripTags((p.match(new RegExp(`<b>\\s*${k}:?\\s*</b>(.*?)</p>`, 's')) || [])[1]);
+        const translit = field('Pronunciation');
+        if (!title || !img || !translit || !/\.png$/i.test(img)) continue;
+        const f = 'adhkar/' + path.basename(img).replace(/[^\w.-]/g, '_');
+        if (imgs.has(f)) continue; // already among the morning / evening adhkar
+        const r = await fetch(new URL(img, base)); if (!r.ok) continue;
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (!whiteCard(buf)) continue;
+        fs.writeFileSync(path.join(hub, 'Offline', f), buf);
+        j.adhkar.push({ id, when: 'dua', cat, title, img: f, translit, meaning: field('Meaning'), virtue: field('Virtue'), ref: field('Reference'), url: base + links[i] });
+        have.add(id); imgs.add(f); added++;
+      } catch { /* skip one page */ }
+    }
+  }
+  j.meta = { ...j.meta, source: 'https://www.duasrevival.com (Morning and Evening Azkar, Supplications, Instant Spiritual Millionaire)' };
+  writeJson(file, j);
+  return j.adhkar.filter(a => a.when === 'dua').length;
 }
 async function downloadAdhkar(send) {
   const base = 'https://www.duasrevival.com';
@@ -884,19 +937,70 @@ ipcMain.handle('ai:clip', () => clipboard.readText());
 ipcMain.handle('ai:folder', (_e, f) => { const p = path.resolve(String(f || '')); if (p.startsWith(path.resolve(hub, 'Requests') + path.sep)) shell.openPath(p); });
 
 // ─── Notch ───────────────────────────────────────────────────────────────
+// The notch window is transparent and larger than the pill (which grows on hover). The pill is docked to an edge of the
+// screen (top, bottom, left, right; top centre by default) or floats freely ('free'). notch.json keeps the side and the
+// pill's centre (along the edge when docked). Drag the pill to move it: dropped near an edge, it docks to that edge.
+const NW = 640, NH = 210, NPILL = { closed: [400, 46], open: [600, 178] }, NSNAP = 60;
+let notchPos = null, notchDrag = null;
+const NOTCHPOS = () => path.join(app.getPath('userData'), 'notch.json');
+const nClamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function notchHome() { const wa = screen.getPrimaryDisplay().workArea; return { side: 'top', x: wa.x + wa.width / 2, y: wa.y }; }
+function notchLoad() {
+  try {
+    const j = JSON.parse(fs.readFileSync(NOTCHPOS(), 'utf8'));
+    if (['top', 'bottom', 'left', 'right', 'free'].includes(j.side) && Number.isFinite(j.x) && Number.isFinite(j.y)
+      && screen.getAllDisplays().some(d => j.x >= d.bounds.x && j.x <= d.bounds.x + d.bounds.width && j.y >= d.bounds.y && j.y <= d.bounds.y + d.bounds.height)) return j;
+  } catch { /* first time */ }
+  return notchHome();
+}
+// Where the pill is inside the window (open or closed size).
+function notchPillRect(open) {
+  const [w, h] = open ? NPILL.open : NPILL.closed, s = notchPos.side;
+  return { x: s === 'left' ? 0 : s === 'right' ? NW - w : (NW - w) / 2, y: s === 'top' ? 0 : s === 'bottom' ? NH - h : (NH - h) / 2, w, h };
+}
+function notchBounds() {
+  const p = notchPos, wa = screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) }).workArea;
+  const x = p.side === 'left' ? wa.x : p.side === 'right' ? wa.x + wa.width - NW : p.x - NW / 2;
+  const y = p.side === 'top' ? wa.y : p.side === 'bottom' ? wa.y + wa.height - NH : p.y - NH / 2;
+  return { x: Math.round(x), y: Math.round(y), width: NW, height: NH };
+}
+function notchPlace() { if (!notch || notch.isDestroyed()) return; notch.setBounds(notchBounds()); notch.webContents.send('notch:side', notchPos.side); }
+// Dropped: dock to the nearest edge if the pill is close to it (or past it), otherwise stay free inside the screen.
+function notchDrop() {
+  const { x, y } = notchPos, wa = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) }).workArea, [w, h] = NPILL.closed;
+  const dist = { top: y - h / 2 - wa.y, bottom: wa.y + wa.height - y - h / 2, left: x - w / 2 - wa.x, right: wa.x + wa.width - x - w / 2 };
+  let side = Object.keys(dist).reduce((a, b) => (dist[a] <= dist[b] ? a : b));
+  if (dist[side] > NSNAP) side = 'free';
+  const cx = wa.x + wa.width / 2, cy = wa.y + wa.height / 2;
+  if (side === 'top' || side === 'bottom') { let nx = nClamp(x, wa.x + NPILL.open[0] / 2, wa.x + wa.width - NPILL.open[0] / 2); if (Math.abs(nx - cx) < 120) nx = cx; notchPos = { side, x: nx, y: side === 'top' ? wa.y : wa.y + wa.height }; }
+  else if (side === 'left' || side === 'right') { let ny = nClamp(y, wa.y + NH / 2, wa.y + wa.height - NH / 2); if (Math.abs(ny - cy) < 100) ny = cy; notchPos = { side, x: side === 'left' ? wa.x : wa.x + wa.width, y: ny }; }
+  else notchPos = { side, x: nClamp(x, wa.x + w / 2, wa.x + wa.width - w / 2), y: nClamp(y, wa.y + h / 2, wa.y + wa.height - h / 2) };
+  try { fs.writeFileSync(NOTCHPOS(), JSON.stringify({ side: notchPos.side, x: Math.round(notchPos.x), y: Math.round(notchPos.y) })); } catch { /* ignore */ }
+  notchPlace();
+}
+ipcMain.on('notch:down', e => {
+  if (!notch || notch.isDestroyed() || e.sender !== notch.webContents) return;
+  const b = notch.getBounds(), r = notchPillRect(false), c = screen.getCursorScreenPoint();
+  notchPos = { side: 'free', x: b.x + r.x + r.w / 2, y: b.y + r.y + r.h / 2 };
+  notchDrag = { x0: notchPos.x, y0: notchPos.y, mx: c.x, my: c.y };
+  notchPlace(); notchOver = true; notch.setIgnoreMouseEvents(false);
+});
+ipcMain.on('notch:up', e => { if (!notchDrag || !notch || notch.isDestroyed() || e.sender !== notch.webContents) return; notchDrag = null; notchDrop(); });
+function notchReset() { try { fs.unlinkSync(NOTCHPOS()); } catch { /* none saved */ } notchPos = notchHome(); notchPlace(); }
 function showNotch() {
+  notchPos = notchLoad();
   if (!notch || notch.isDestroyed()) {
-    const wa = screen.getPrimaryDisplay().workArea, W = 640, H = 200;
-    notch = new BrowserWindow({ width: W, height: H, x: Math.round(wa.x + wa.width / 2 - W / 2), y: wa.y, frame: false, transparent: true, resizable: false, movable: false,
+    const nb = notchBounds();
+    notch = new BrowserWindow({ ...nb, frame: false, transparent: true, resizable: false, movable: false,
       alwaysOnTop: true, skipTaskbar: true, show: false, hasShadow: false, fullscreenable: false, minimizable: false, maximizable: false,
       webPreferences: { preload: OV_PRELOAD, contextIsolation: true, backgroundThrottling: false } });
     notch.setAlwaysOnTop(true, 'screen-saver');
     notch.setIgnoreMouseEvents(true, { forward: true });
-    notch.loadFile(path.join(__dirname, 'src', 'notch.html'));
-    notch.webContents.once('did-finish-load', () => { notch.webContents.send('status', status); notchGlassSend(); notch.showInactive(); notchTrack(); });
-  } else { notch.webContents.send('status', status); notch.showInactive(); notchTrack(); }
+    notch.loadFile(path.join(__dirname, 'src', 'notch.html'), { query: { lang: 'en' } });
+    notch.webContents.once('did-finish-load', () => { notch.webContents.send('notch:side', notchPos.side); notch.webContents.send('status', status); notchGlassSend(); notch.showInactive(); notchTrack(); });
+  } else { notchPlace(); notch.webContents.send('status', status); notch.showInactive(); notchTrack(); }
 }
-function hideNotch() { if (notch && !notch.isDestroyed()) notch.hide(); notchHover(false); dock.hide(); }
+function hideNotch() { notchDrag = null; if (notch && !notch.isDestroyed()) notch.hide(); notchHover(false); dock.hide(); }
 // On Windows the forwarded mouse events of a click-through window stop arriving once another app has
 // focus, so the notch never "heard" the pointer. Poll the cursor instead and switch click-through on/off.
 let notchPoll = null, notchOver = false;
@@ -908,9 +1012,10 @@ function notchTrack() {
   clearInterval(notchPoll);
   notchPoll = setInterval(() => {
     if (!notch || notch.isDestroyed() || !notch.isVisible()) { clearInterval(notchPoll); notchPoll = null; notchOver = false; return; }
-    const p = screen.getCursorScreenPoint(), b = notch.getBounds();
-    const w = notchOver ? 584 : 384, h = notchOver ? 172 : 46, x0 = b.x + (b.width - w) / 2; // pill size (+2 px margin) when open / closed
-    notchHover(p.x >= x0 && p.x <= x0 + w && p.y >= b.y - 2 && p.y <= b.y + h);
+    const p = screen.getCursorScreenPoint();
+    if (notchDrag) { notchPos = { side: 'free', x: notchDrag.x0 + p.x - notchDrag.mx, y: notchDrag.y0 + p.y - notchDrag.my }; notch.setBounds(notchBounds()); return; }
+    const b = notch.getBounds(), r = notchPillRect(notchOver), m = 3; // the pill (open while the pointer is on it), with a small margin
+    notchHover(p.x >= b.x + r.x - m && p.x <= b.x + r.x + r.w + m && p.y >= b.y + r.y - m && p.y <= b.y + r.y + r.h + m);
   }, 50);
 }
 function restoreMain() { if (!win) return; const was = win.isVisible() && !win.isMinimized(); win.show(); if (win.isMinimized()) win.restore(); win.focus(); hideNotch(); if (!was && !STORE) UPD.onShow(); }
@@ -920,10 +1025,11 @@ const overlayCmd = c => {
   // The notch's own buttons: almost transparent on/off, turn into the bubble, hide it (the page saves the choice in Settings).
   if (c === 'glass') { prefs.notchGlass = !prefs.notchGlass; notchGlassSend(); if (win) win.webContents.send('cmd', 'notch-glass:' + (prefs.notchGlass ? 1 : 0)); return; }
   if (c === 'to-bubble') return setOverlayStyle('bubble');
+  if (c === 'to-notch') return setOverlayStyle('notch');
   if (c === 'to-hide') return setOverlayStyle('off');
   if (win) win.webContents.send('cmd', c);
 };
-function notchGlassSend() { if (notch && !notch.isDestroyed()) notch.webContents.send('notch:glass', !!prefs.notchGlass); }
+function notchGlassSend() { if (notch && !notch.isDestroyed()) notch.webContents.send('notch:glass', !!prefs.notchGlass); dock.glass(!!prefs.notchGlass); }
 ipcMain.on('notch:cmd', (_e, c) => overlayCmd(c));
 // What appears while the window is minimised: 'notch' (top centre), 'bubble' (right edge) or 'off' (taskbar only).
 const overlayStyle = () => prefs.notchStyle === 'off' || prefs.notch === false ? 'off' : prefs.notchStyle === 'bubble' ? 'bubble' : 'notch';
@@ -940,7 +1046,8 @@ function overlayMenu(w) {
     { label: 'Dynamic notch at the top', type: 'radio', checked: st === 'notch', click: () => setOverlayStyle('notch') },
     { label: 'Bubble on the right edge', type: 'radio', checked: st === 'bubble', click: () => setOverlayStyle('bubble') },
     { label: 'Hide it (minimise to the taskbar)', click: () => setOverlayStyle('off') },
-    ...(st === 'notch' ? [{ label: 'Almost transparent notch', type: 'checkbox', checked: !!prefs.notchGlass, click: () => overlayCmd('glass') }] : []),
+    ...(st !== 'off' ? [{ label: st === 'notch' ? 'Almost transparent notch' : 'Almost transparent bubble', type: 'checkbox', checked: !!prefs.notchGlass, click: () => overlayCmd('glass') }] : []),
+    ...(st === 'notch' ? [{ label: 'Move the notch back to the top centre', click: notchReset }] : []),
     ...(st === 'bubble' ? [{ label: 'Move the bubble back to the right edge', click: () => dock.home() }] : []),
     { type: 'separator' }, { label: 'Quit', click: () => app.quit() }]).popup({ window: w });
 }
@@ -1003,7 +1110,9 @@ function makeVerse(now) {
 function makeDhikr(now, force) {
   const d = isoDay(now), r = OFF.prayer && OFF.prayer.days[d];
   // Morning adhkar from Fajr until ʿAsr, evening adhkar from ʿAsr until the next Fajr.
-  const when = force || (r ? (now >= ISL.at(d, r.fajr) && now < ISL.at(d, r.asr) ? 'morning' : 'evening') : (now.getHours() >= 4 && now.getHours() < 15 ? 'morning' : 'evening'));
+  let when = force || (r ? (now >= ISL.at(d, r.fajr) && now < ISL.at(d, r.asr) ? 'morning' : 'evening') : (now.getHours() >= 4 && now.getHours() < 15 ? 'morning' : 'evening'));
+  // The everyday duʿāʾ (when: 'dua') take turns with the adhkar of the moment: every other popup.
+  if (!force && prefs.duas !== false && OFF.adhkar.some(a => a.when === 'dua') && (popState.n || 0) % 2 === 1) when = 'dua';
   const list = OFF.adhkar.filter(a => a.when === when);
   if (!list.length) return null;
   const id = nextOf('dhikr-' + when, list.map(a => a.id));
@@ -1067,7 +1176,7 @@ function testPopup(kind, now = new Date()) {
     const nx = P && ISL.next(P, new Date((n.at || now).getTime() + 60000));
     showPopup({ type: 'prayer', key: n.k, name: n.name, ar: n.ar, hhmm: n.hhmm, next: nx && { name: nx.name, hhmm: nx.hhmm }, hijri: P ? ISL.today(P, isoDay(now), prefs.hijriOffset).text : '', sound: prefs.prayerSound });
   } else if (kind === 'verse') showPopup(makeVerse(now));
-  else if (kind === 'morning' || kind === 'evening') showPopup(makeDhikr(now, kind));
+  else if (kind === 'morning' || kind === 'evening' || kind === 'dua') showPopup(makeDhikr(now, kind));
   else if (kind === 'dhikr') showPopup(makeDhikr(now));
   else if (kind === 'eid') showPopup({ type: 'holiday', kind: 'eid', name: 'ʿĪd al-Fiṭr', title: 'ʿĪd mubārak!', hijri: '1 Shawwāl 1448 AH', blurb: ISL.BLURB.fitr });
   else showPopup({ type: 'holiday', kind: 'ramadan', name: 'Ramaḍān', title: 'Ramaḍān mubārak!', hijri: '1 Ramaḍān 1448 AH', blurb: ISL.BLURB.ramadan + ' Suḥūr until 05:49, ifṭār at 17:36.' });

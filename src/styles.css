@@ -807,3 +807,6 @@ body.maxed .wr-stage { height: calc(100vh - 96px); }
 .wr-sug-i:hover, .wr-sug-i.on { background: rgba(95,232,255,.16); }
 .wr-sug-f { flex: none; width: 22px; text-align: center; }
 
+
+/* Duʿāʾ: theme filter under the Morning / Evening / Duʿāʾ tabs */
+.adk-cats { margin-top: 10px; gap: 6px; }

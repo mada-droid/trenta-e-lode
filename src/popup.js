@@ -19,7 +19,7 @@ function render(m) {
   let cls = '', hd = '', body = '', ft = '';
   if (m.type === 'dhikr') {
     const d = m.item;
-    hd = `<span class="ic">${m.item.when === 'morning' ? '☀' : '☾'}</span><div><b>${d.when === 'morning' ? 'Morning' : 'Evening'} adhkar</b><small>${esc(d.title)}</small></div>`;
+    hd = `<span class="ic">${d.when === 'morning' ? '☀' : d.when === 'dua' ? '🤲' : '☾'}</span><div><b>${d.when === 'dua' ? 'A duʿāʾ for you' : (d.when === 'morning' ? 'Morning' : 'Evening') + ' adhkar'}</b><small>${esc(d.title)}</small></div>`;
     body = `<div class="frame"><img src="${esc(m.img)}" alt=""></div>
       ${d.virtue ? `<div class="meta"><b>Virtue:</b> ${esc(d.virtue)}</div>` : ''}
       ${d.translit ? `<details><summary>Pronunciation & meaning</summary>${esc(d.translit)}${d.meaning ? `<p style="margin:6px 0 0"><i>${esc(d.meaning)}</i></p>` : ''}</details>` : ''}`;

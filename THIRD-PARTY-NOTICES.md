@@ -19,7 +19,7 @@ Full Mark itself is released under the MIT license (see `LICENSE`). It uses or c
 
 | Content | Source | Notes |
 |---|---|---|
-| Morning and evening adhkar (images, pronunciation, meaning, virtue, reference) | [duasrevival.com](https://www.duasrevival.com) | Downloaded once into the user's data folder and shown with credit to the source. |
+| Morning and evening adhkar and everyday duʿāʾ (images, pronunciation, meaning, virtue, reference) | [duasrevival.com](https://www.duasrevival.com) | Downloaded once into the user's data folder and shown with credit to the source. |
 | Short Qur'an passages: Uthmani Arabic text and the Saheeh International English translation | [quran.com API](https://api-docs.quran.com/) | Downloaded once into the user's data folder. |
 | City search for the prayer-time location and for the radio globe | [Open-Meteo Geocoding API](https://open-meteo.com/) (GeoNames data, CC BY 4.0) | Only the city name typed by the user is sent. |
 | Current weather of the capitals and of a station’s town | [Open-Meteo Forecast API](https://open-meteo.com/) (CC BY 4.0) | Only coordinates are sent. |

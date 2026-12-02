@@ -643,8 +643,37 @@ function updBanner() {
 function contentCard() {
   const n = OFFL.adhkar.length, v = OFFL.verses.length;
   return `<div class="card grid"><h2 style="margin:0">Adhkar and Qur’an passages</h2>
-    <div class="small muted">${n || v ? `${n} adhkar and ${v} short Qur’an passages saved in your data folder.` : 'Not downloaded yet.'} The adhkar come from <a href="#" data-a="ext" data-u="https://www.duasrevival.com/">duasrevival.com</a>; the Qur’an passages (Uthmani text and Saheeh International translation) from <a href="#" data-a="ext" data-u="https://quran.com/">quran.com</a>. They are downloaded once to your computer.</div>
-    <div class="row"><button class="btn sm ${n || v ? '' : 'pri'}" data-a="content-dl">${n || v ? 'Download again' : 'Download now'} (about 5 MB)</button><span id="dl-prog" class="small muted"></span></div></div>`;
+    <div class="small muted">${n || v ? `${n} adhkar and duʿāʾ and ${v} short Qur’an passages saved in your data folder.` : 'Not downloaded yet.'} The adhkar come from <a href="#" data-a="ext" data-u="https://www.duasrevival.com/">duasrevival.com</a>; the Qur’an passages (Uthmani text and Saheeh International translation) from <a href="#" data-a="ext" data-u="https://quran.com/">quran.com</a>. They are downloaded once to your computer.</div>
+    <div class="row"><button class="btn sm ${n || v ? '' : 'pri'}" data-a="content-dl">${n || v ? 'Download again' : 'Download now'} (about 10 MB)</button><span id="dl-prog" class="small muted"></span></div></div>`;
+}
+// The reminders (prayers, adhkar, duʿāʾ, verses, holidays): the same card on the Prayers page and in Settings.
+// Every button is type="button" so it never submits a form around it.
+function remindersCard(inSettings) {
+  const s = S.settings, hasDua = OFFL.adhkar.some(a => a.when === 'dua');
+  return `<div class="card grid"><h2 style="margin:0">${inSettings ? 'Prayer and adhkar reminders' : 'Reminders'}</h2>
+        <label class="row"><input type="checkbox" data-a="pref" data-k="prayerPopups" ${s.prayerPopups ? 'checked' : ''}> A popup at every prayer time (except Fajr)</label>
+        ${inSettings ? `<div class="row wrap"><span class="small muted">Prayers with a popup:</span>${ISL.PRAYERS.filter(p => p.k !== 'fajr' && p.k !== 'sunrise').map(p => `<button type="button" class="btn sm ${s.prayers[p.k] ? 'pri' : 'ghost'}" data-a="pr-notif" data-k="${p.k}" title="${s.prayers[p.k] ? 'Reminder on' : 'Reminder off'}">${ic('bell', 13)} ${p.name}</button>`).join('')}</div>` : ''}
+        <label class="row"><input type="checkbox" data-a="pref" data-k="prayerSound" ${s.prayerSound ? 'checked' : ''}> A soft chime with the prayer popup</label>
+        <label class="row"><input type="checkbox" data-a="pref" data-k="adhkar" ${s.adhkar ? 'checked' : ''}> Morning adhkar (Fajr to ʿAsr) and evening adhkar (from ʿAsr)</label>
+        ${hasDua ? `<label class="row"><input type="checkbox" data-a="pref" data-k="duas" ${s.duas !== false ? 'checked' : ''}> Everyday duʿāʾ too (forgiveness, help, protection…), taking turns with the adhkar</label>` : ''}
+        <label class="row"><input type="checkbox" data-a="pref" data-k="verses" ${s.verses ? 'checked' : ''}> Short Qur’an passages (one every three popups)</label>
+        <label class="row">Every <input type="number" min="1" max="120" value="${s.adhkarEvery}" data-a="pref-num" data-k="adhkarEvery" style="width:70px"> minutes</label>
+        <label class="row"><input type="checkbox" data-a="pref" data-k="holidayPopups" ${s.holidayPopups ? 'checked' : ''}> Greetings and reminders for Ramaḍān and the ʿĪds</label>
+        <label class="row"><input type="checkbox" data-a="pref" data-k="dndSim" ${s.dndSim ? 'checked' : ''}> No adhkar during mock exams</label>
+        <label class="row">Hijri calendar correction <select data-a="pref-num" data-k="hijriOffset">${[-2, -1, 0, 1, 2].map(v => `<option value="${v}" ${s.hijriOffset === v ? 'selected' : ''}>${v > 0 ? '+' + v : v} days</option>`).join('')}</select></label>
+        <div class="row wrap"><span class="small muted">Try:</span><button type="button" class="btn sm" data-a="pop-test" data-k="prayer">Prayer</button><button type="button" class="btn sm" data-a="pop-test" data-k="morning">Morning dhikr</button><button type="button" class="btn sm" data-a="pop-test" data-k="evening">Evening dhikr</button>${hasDua ? '<button type="button" class="btn sm" data-a="pop-test" data-k="dua">Duʿāʾ</button>' : ''}<button type="button" class="btn sm" data-a="pop-test" data-k="verse">Verse</button><button type="button" class="btn sm" data-a="pop-test" data-k="ramadan">Ramaḍān</button></div>
+      </div>`;
+}
+// Morning and evening adhkar, and the everyday duʿāʾ sorted by theme (the same illustrated cards from duasrevival.com).
+const DUA_CAT = { forgiveness: 'Forgiveness', mercy: 'Mercy', help: 'Help and hardship', protection: 'Protection', taqwa: 'Faith and guidance', health: 'Health', wealth: 'Provision', marriage: 'Family', dhikr: 'Dhikr' };
+function adhkarCard(tab) {
+  const all = OFFL.adhkar.filter(a => a.when === tab), cats = tab === 'dua' ? Object.keys(DUA_CAT).filter(c => all.some(a => a.cat === c)) : [];
+  const cat = cats.includes(sub.acat) ? sub.acat : '', list = cat ? all.filter(a => a.cat === cat) : all;
+  return `<div class="card"><div class="row"><h2 style="margin:0">Adhkar</h2><span class="sp"></span><div class="tabs" style="margin:0">${[['morning', 'Morning'], ['evening', 'Evening'], ['dua', 'Duʿāʾ']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="atab" data-k="${k}">${l}</button>`).join('')}</div></div>
+        ${cats.length ? `<div class="row wrap adk-cats">${[['', 'All'], ...cats.map(c => [c, DUA_CAT[c]])].map(([k, l]) => `<button class="btn sm ${cat === k ? 'pri' : 'ghost'}" data-a="acat" data-k="${k}">${l}</button>`).join('')}</div>` : ''}
+        ${tab === 'dua' && !all.length ? `<div class="small muted" style="margin:8px 0">About 70 everyday duʿāʾ (forgiveness, mercy, help in hardship, protection, faith, health, provision, family) on the same illustrated cards, from duasrevival.com. They are downloaded once to your data folder.</div>
+        <div class="row"><button class="btn sm pri" data-a="dua-dl">Download the duʿāʾ (about 5 MB)</button><span id="dl-prog" class="small muted"></span></div>` : `<div class="small muted" style="margin:6px 0 10px">${list.length} ${tab === 'dua' ? 'duʿāʾ' : 'adhkar'} · source duasrevival.com</div>
+        <div class="adhkar-grid">${list.map(a => `<div class="adk" data-a="dhikr-open" data-id="${a.id}"><img src="${OFFL.hubUrl}/Offline/${a.img}" alt="" loading="lazy"><b>${esc(a.title)}</b></div>`).join('')}</div>`}</div>`;
 }
 V.prayers = () => {
   if (!islamicOn()) return `<h1>Prayers</h1><div class="card empty">Islamic features are turned off. <button class="btn sm pri" data-a="islamic-on">Turn them on</button></div>`;
@@ -675,20 +704,8 @@ V.prayers = () => {
     <div class="grid">
       <div class="card"><h2>Coming up</h2>${ups.map(h => { const n = daysBetween(t, h.start); return `<div class="hol-row k-${h.kind}"><span class="hdot"></span><div style="flex:1;min-width:0"><b>${esc(h.name)}</b><div class="small muted">${fmtDay(h.start, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}${h.end !== h.start ? ' → ' + fmtDay(h.end, { day: 'numeric', month: 'long' }) : ''}</div></div><span class="pill">${n <= 0 ? 'now' : 'in ' + n + ' d'}</span></div>`; }).join('')}
         <p class="small faint" style="margin:10px 0 0">Calculated dates (Umm al-Qura): the real start of the lunar months depends on the moon sighting. If your mosque is a day ahead or behind, correct it below.</p></div>
-      <div class="card grid"><h2 style="margin:0">Reminders</h2>
-        <label class="row"><input type="checkbox" data-a="pref" data-k="prayerPopups" ${s.prayerPopups ? 'checked' : ''}> A popup at every prayer time (except Fajr)</label>
-        <label class="row"><input type="checkbox" data-a="pref" data-k="prayerSound" ${s.prayerSound ? 'checked' : ''}> A soft chime with the prayer popup</label>
-        <label class="row"><input type="checkbox" data-a="pref" data-k="adhkar" ${s.adhkar ? 'checked' : ''}> Morning adhkar (Fajr to ʿAsr) and evening adhkar (from ʿAsr)</label>
-        <label class="row"><input type="checkbox" data-a="pref" data-k="verses" ${s.verses ? 'checked' : ''}> Short Qur’an passages (one every three popups)</label>
-        <label class="row">Every <input type="number" min="1" max="120" value="${s.adhkarEvery}" data-a="pref-num" data-k="adhkarEvery" style="width:70px"> minutes</label>
-        <label class="row"><input type="checkbox" data-a="pref" data-k="holidayPopups" ${s.holidayPopups ? 'checked' : ''}> Greetings and reminders for Ramaḍān and the ʿĪds</label>
-        <label class="row"><input type="checkbox" data-a="pref" data-k="dndSim" ${s.dndSim ? 'checked' : ''}> No adhkar during mock exams</label>
-        <label class="row">Hijri calendar correction <select data-a="pref-num" data-k="hijriOffset">${[-2, -1, 0, 1, 2].map(v => `<option value="${v}" ${s.hijriOffset === v ? 'selected' : ''}>${v > 0 ? '+' + v : v} days</option>`).join('')}</select></label>
-        <div class="row wrap"><span class="small muted">Try:</span><button class="btn sm" data-a="pop-test" data-k="prayer">Prayer</button><button class="btn sm" data-a="pop-test" data-k="morning">Morning dhikr</button><button class="btn sm" data-a="pop-test" data-k="evening">Evening dhikr</button><button class="btn sm" data-a="pop-test" data-k="verse">Verse</button><button class="btn sm" data-a="pop-test" data-k="ramadan">Ramaḍān</button></div>
-      </div>
-      ${OFFL.adhkar.length ? `<div class="card"><div class="row"><h2 style="margin:0">Adhkar</h2><span class="sp"></span><div class="tabs" style="margin:0">${[['morning', 'Morning'], ['evening', 'Evening']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-a="atab" data-k="${k}">${l}</button>`).join('')}</div></div>
-        <div class="small muted" style="margin:6px 0 10px">${OFFL.adhkar.filter(a => a.when === tab).length} adhkar · source duasrevival.com</div>
-        <div class="adhkar-grid">${OFFL.adhkar.filter(a => a.when === tab).map(a => `<div class="adk" data-a="dhikr-open" data-id="${a.id}"><img src="${OFFL.hubUrl}/Offline/${a.img}" alt="" loading="lazy"><b>${esc(a.title)}</b></div>`).join('')}</div></div>` : contentCard()}
+      ${remindersCard()}
+      ${OFFL.adhkar.length ? adhkarCard(tab) : contentCard()}
       ${locationCard('Change location')}
       <div class="card"><h2>Recent popups</h2>${(S.popHist || []).slice(0, 8).map(h => `<div class="row small" style="padding:3px 0"><span>${h.type === 'prayer' ? '🕌' : h.type === 'verse' ? '۞' : h.type === 'dhikr' ? '☾' : '☪'}</span><span class="ell" style="flex:1">${esc(h.title)}</span><span class="faint">${new Date(h.at).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })}</span></div>`).join('') || '<div class="small muted">None yet.</div>'}</div>
     </div>
@@ -777,9 +794,9 @@ V.settings = () => {
       <label class="f">Theme<select name="theme"><option value="dark" ${s.theme === 'dark' ? 'selected' : ''}>Dark</option><option value="light" ${s.theme === 'light' ? 'selected' : ''}>Light</option></select></label>
       <label class="f">Language of the videos an AI should look for<input type="text" name="videoLang" value="${esc(s.videoLang)}"></label>
       <label class="f">New flashcards per day<input type="number" name="newCardsPerDay" min="0" max="50" value="${s.newCardsPerDay}"></label>
-      <label class="f">When minimised, show<select name="notchStyle"><option value="notch" ${s.notchStyle === 'notch' ? 'selected' : ''}>The dynamic notch at the top of the screen</option><option value="bubble" ${s.notchStyle === 'bubble' ? 'selected' : ''}>A glossy bubble on the right edge (takes the colours of your desktop)</option><option value="off" ${s.notchStyle === 'off' ? 'selected' : ''}>Nothing (minimise to the taskbar)</option></select></label>
+      <label class="f">When minimised, show<select name="notchStyle"><option value="notch" ${s.notchStyle === 'notch' ? 'selected' : ''}>The dynamic notch (top centre; drag it to dock it to another edge)</option><option value="bubble" ${s.notchStyle === 'bubble' ? 'selected' : ''}>A glass bubble on the right edge (drag it anywhere)</option><option value="off" ${s.notchStyle === 'off' ? 'selected' : ''}>Nothing (minimise to the taskbar)</option></select></label>
       ${APPINFO.canAutostart ? `<label class="row"><input type="checkbox" name="autostart" ${s.autostart ? 'checked' : ''}> Start Full Mark when I sign in to the computer</label>` : ''}
-      <label class="row"><input type="checkbox" name="notchGlass" ${s.notchGlass ? 'checked' : ''}> Almost transparent notch <span class="small muted">— you can also switch it from the notch’s own buttons</span></label>
+      <label class="row"><input type="checkbox" name="notchGlass" ${s.notchGlass ? 'checked' : ''}> Almost transparent notch and bubble <span class="small muted">— you can also switch it from their own buttons</span></label>
       <label class="row"><input type="checkbox" name="closeToTray" ${s.closeToTray === true ? 'checked' : ''}> Keep running in the hidden icons when I close the window <span class="small muted">— otherwise × quits the app; when it keeps running, the music and reminders go on, a running Pomodoro is paused, and you quit from the tray icon</span></label>
       <label class="row"><input type="checkbox" name="sayingReminders" ${s.sayingReminders ? 'checked' : ''}> Show morning and evening saying reminders</label>
       <h2 style="margin:8px 0 0">Updates</h2>
@@ -792,6 +809,7 @@ V.settings = () => {
       <label class="row"><input type="checkbox" data-a="islamic" ${islamicOn() ? 'checked' : ''}> Prayer times, Hijri calendar, Ramaḍān and ʿĪd styling, adhkar and Qur’an reminders</label>
       ${islamicOn() ? `<div class="small muted">${s.location ? `📍 ${esc(s.location.name)} · ${esc(METHODS[s.location.method] || s.location.method)}` : 'No location yet.'} <a href="#" data-go="prayers">Change in Prayers →</a></div>` : ''}</div>
     ${islamicOn() ? contentCard() : ''}
+    ${islamicOn() && OFFL.prayer ? remindersCard(true) : ''}
     <div class="card grid"><h2 style="margin:0">Data folder</h2>
       <div class="small muted">Your files, the AI requests, the offline prayer table and the focus backgrounds live here.</div>
       <div class="row"><code class="ell" style="flex:1">${esc(OFFL.hub)}</code><button class="btn sm ghost" data-a="open-folder" data-k="">Open</button><button class="btn sm" data-a="hub-change">Change…</button></div></div>
