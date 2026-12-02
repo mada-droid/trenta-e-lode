@@ -45,7 +45,7 @@ const DailySayings = require('./src/data/sayings.js');
 let prefs = {
   theme: 'dark', notch: true, notchStyle: 'notch', islamic: true, prayerPopups: true, prayers: { dhuhr: true, asr: true, maghrib: true, isha: true }, prayerSound: true,
   adhkar: true, adhkarEvery: 10, verses: true, dndSim: true, hijriOffset: 0, holidayPopups: true, location: null, autostart: false,
-  autoUpdate: true, updateNotify: true, closeToTray: true,
+  autoUpdate: true, updateNotify: true, closeToTray: false,
 };
 let quitting = false, tray = null;
 let status = {};
@@ -137,10 +137,11 @@ function createWindow() {
   win.on('restore', hideNotch);
   win.on('resize', shapeSoon);
   win.on('leave-full-screen', () => win.webContents.send('cmd', 'zen-exit'));
-  // × hides the window: the timer, the reminders and the music keep going, and the tray icon brings it back.
+  // × quits the app. With "Keep running in the hidden icons" (Settings) it only hides the window: the reminders and the
+  // music keep going, a running Pomodoro is paused, and the tray icon brings the window back.
   win.on('close', e => {
-    if (quitting || process.env.TL_SHOT || prefs.closeToTray === false || process.platform === 'darwin') return;
-    e.preventDefault(); win.hide();
+    if (quitting || process.env.TL_SHOT || prefs.closeToTray !== true || process.platform === 'darwin') return;
+    e.preventDefault(); win.webContents.send('cmd', 'pause-on-close'); win.hide();
     // An update is ready and no timer is running: install it now (the app comes back in the tray afterwards).
     if (!(status.pomo && status.pomo.running)) {
       if (UPD.status().state === 'ready' && prefs.autoUpdate !== false) {
@@ -148,7 +149,6 @@ function createWindow() {
         if (UPD.installOnClose()) { quitting = true; return; }
       }
     }
-    trayTip();
   });
   win.on('closed', () => { win = null; [notch, pop].forEach(w => w && !w.isDestroyed() && w.destroy()); dock.destroy(); });
   // Links clicked inside the app open in the system browser.
@@ -205,13 +205,6 @@ function trayStatus() {
   const p = status.pomo;
   tray.setToolTip(`Full Mark · ${p.label} ${p.txt}${p.running ? '' : ' (paused)'}${status.lofi && status.lofi.on ? ' · ♫ ' + status.lofi.name : ''}`.slice(0, 127));
   if (trayRunning !== !!p.running) trayMenu();
-}
-// The first time the window is closed, say where the app went.
-function trayTip() {
-  const f = path.join(app.getPath('userData'), 'tray-tip.json');
-  if (fs.existsSync(f)) return;
-  try { fs.writeFileSync(f, '{"shown":true}'); } catch { /* ignore */ }
-  if (Notification.isSupported()) new Notification({ title: 'Full Mark is still running', body: 'Your timer, music and reminders keep going. Find it in the hidden icons next to the clock; right-click it to quit.', icon: ICON }).show();
 }
 
 const pad = n => String(n).padStart(2, '0');
@@ -464,6 +457,7 @@ ipcMain.handle('bg:download', async (e, file) => {
 ipcMain.on('prefs', (_e, p) => {
   const locChanged = p.location && JSON.stringify(p.location) !== JSON.stringify(prefs.location);
   prefs = { ...prefs, ...p };
+  if ('notchGlass' in p) notchGlassSend();
   if ('autostart' in p) setAutostart(p.autostart);
   if (p.hub && p.hub !== hub) setHub(p.hub);
   else if (locChanged && hub) ensurePrayerTable(false);
@@ -560,6 +554,7 @@ ipcMain.handle('folder:open', (_e, which) => { const f = path.resolve(hub, which
 const RB = ['https://all.api.radio-browser.info', 'https://de1.api.radio-browser.info', 'https://de2.api.radio-browser.info', 'https://fi1.api.radio-browser.info'];
 const RB_UA = `FullMark/${PKG.version}`;
 let rbAt = 0, rbCountries = null;
+const RADIO_NO = new Set(['IL']); // countries whose stations are not listed
 async function rb(q) {
   for (let k = 0; k < RB.length; k++) {
     const i = (rbAt + k) % RB.length;
@@ -567,10 +562,10 @@ async function rb(q) {
   }
   throw new Error('The radio directory is not reachable (are you online?)');
 }
-const slimStation = s => ({ id: s.stationuuid, name: String(s.name || '').trim().slice(0, 90), url: s.url_resolved || s.url, home: s.homepage, fav: s.favicon, cc: s.countrycode, country: s.country,
+const slimStation = s => ({ state: s.state || '', id: s.stationuuid, name: String(s.name || '').trim().slice(0, 90), url: s.url_resolved || s.url, home: s.homepage, fav: s.favicon, cc: s.countrycode, country: s.country,
   tags: String(s.tags || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 4), codec: s.codec, br: s.bitrate, lat: s.geo_lat, lon: s.geo_long, votes: s.votes, clicks: s.clickcount });
 ipcMain.handle('radio:countries', async () => {
-  if (!rbCountries) { const list = await rb('/json/countries?hidebroken=true'); rbCountries = {}; for (const c of list) if (c.iso_3166_1) rbCountries[c.iso_3166_1.toUpperCase()] = (rbCountries[c.iso_3166_1.toUpperCase()] || 0) + c.stationcount; }
+  if (!rbCountries) { const list = await rb('/json/countries?hidebroken=true'); rbCountries = {}; for (const c of list) if (c.iso_3166_1 && !RADIO_NO.has(c.iso_3166_1.toUpperCase())) rbCountries[c.iso_3166_1.toUpperCase()] = (rbCountries[c.iso_3166_1.toUpperCase()] || 0) + c.stationcount; }
   return rbCountries;
 });
 ipcMain.handle('radio:search', async (_e, q = {}) => {
@@ -579,8 +574,52 @@ ipcMain.handle('radio:search', async (_e, q = {}) => {
   if (q.name) p.set('name', String(q.name).slice(0, 80));
   if (q.tag) p.set('tag', String(q.tag).slice(0, 40));
   if (q.geo) p.set('has_geo_info', 'true');
+  if (q.lat != null && q.lon != null) { p.set('geo_lat', (+q.lat).toFixed(4)); p.set('geo_long', (+q.lon).toFixed(4)); p.set('geo_distance', String(Math.round(Math.max(2, Math.min(+q.km || 30, 200)) * 1000))); }
   const list = await rb('/json/stations/search?' + p);
-  return list.filter(s => s.url_resolved || s.url).map(slimStation);
+  return list.filter(s => (s.url_resolved || s.url) && !RADIO_NO.has(String(s.countrycode || '').toUpperCase())).map(slimStation);
+});
+// City search while typing (Open-Meteo Geocoding, GeoNames data, free and keyless): the biggest cities first.
+const cityCache = new Map();
+ipcMain.handle('geo:city', async (_e, name) => {
+  const q = String(name || '').trim().slice(0, 60); if (q.length < 2) return [];
+  if (cityCache.has(q.toLowerCase())) return cityCache.get(q.toLowerCase());
+  const j = await net.fetch('https://geocoding-api.open-meteo.com/v1/search?' + new URLSearchParams({ name: q, count: '12', language: 'en', format: 'json' }), { signal: AbortSignal.timeout(8000) }).then(r => r.json());
+  const out = (j.results || []).filter(c => c.country_code && !RADIO_NO.has(c.country_code.toUpperCase()))
+    .map(c => ({ name: c.name, cc: c.country_code.toUpperCase(), country: c.country || '', admin: c.admin1 || '', lat: c.latitude, lon: c.longitude, tz: c.timezone || '', pop: c.population || 0 }))
+    .sort((a, b) => b.pop - a.pop).slice(0, 7);
+  cityCache.set(q.toLowerCase(), out); return out;
+});
+// Weather and place name of a point (a station's town): Open-Meteo for the weather, OpenStreetMap (Nominatim) for the name.
+const placeCache = new Map();
+ipcMain.handle('weather:point', async (_e, lat, lon) => {
+  const q = new URLSearchParams({ latitude: (+lat).toFixed(3), longitude: (+lon).toFixed(3), current: 'temperature_2m,weather_code,wind_speed_10m,is_day,relative_humidity_2m', daily: 'temperature_2m_max,temperature_2m_min', forecast_days: '1', timezone: 'auto' });
+  const key = (+lat).toFixed(2) + ',' + (+lon).toFixed(2);
+  const [wx, place] = await Promise.all([
+    net.fetch('https://api.open-meteo.com/v1/forecast?' + q, { signal: AbortSignal.timeout(12000) }).then(r => r.json()).catch(() => null),
+    placeCache.has(key) ? placeCache.get(key) : net.fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&lat=${(+lat).toFixed(4)}&lon=${(+lon).toFixed(4)}`, { headers: { 'User-Agent': `FullMark/${PKG.version} (desktop study app)`, 'Accept-Language': 'en' }, signal: AbortSignal.timeout(10000) })
+      .then(r => r.json()).then(j => { const a = j.address || {}; const p = a.city || a.town || a.village || a.municipality || a.county || a.state || j.name || ''; placeCache.set(key, p); return p; }).catch(() => ''),
+  ]);
+  const c = wx && wx.current || {}, d = wx && wx.daily || {};
+  return { place, tz: wx && wx.timezone, w: c.weather_code == null ? null : { t: c.temperature_2m, code: c.weather_code, wind: c.wind_speed_10m, day: !!c.is_day, hum: c.relative_humidity_2m, max: (d.temperature_2m_max || [])[0], min: (d.temperature_2m_min || [])[0] } };
+});
+// Current weather of every capital (Open-Meteo, free and keyless): one request per 80 cities, cached for 30 minutes.
+let wxCache = { at: 0, key: '', list: null };
+ipcMain.handle('weather:capitals', async (_e, pts) => {
+  const key = JSON.stringify(pts).length + ':' + (pts || []).length;
+  if (wxCache.list && wxCache.key === key && Date.now() - wxCache.at < 30 * 60e3) return wxCache.list;
+  const out = [];
+  for (let i = 0; i < pts.length; i += 80) {
+    const part = pts.slice(i, i + 80);
+    const q = new URLSearchParams({ latitude: part.map(p => (+p[0]).toFixed(2)).join(','), longitude: part.map(p => (+p[1]).toFixed(2)).join(','),
+      current: 'temperature_2m,weather_code,wind_speed_10m,is_day,relative_humidity_2m', daily: 'temperature_2m_max,temperature_2m_min', forecast_days: '1', timezone: 'auto' });
+    try {
+      const r = await net.fetch('https://api.open-meteo.com/v1/forecast?' + q, { signal: AbortSignal.timeout(15000) });
+      let j = await r.json(); if (!Array.isArray(j)) j = [j];
+      for (const x of j) { const c = x.current || {}, d = x.daily || {}; out.push(c.weather_code == null ? null : { t: c.temperature_2m, code: c.weather_code, wind: c.wind_speed_10m, day: !!c.is_day, hum: c.relative_humidity_2m, max: (d.temperature_2m_max || [])[0], min: (d.temperature_2m_min || [])[0], time: c.time, tz: x.timezone }); }
+    } catch (e) { logLine('weather', String(e)); for (let k = 0; k < part.length; k++) out.push(null); }
+  }
+  if (out.some(Boolean)) wxCache = { at: Date.now(), key, list: out };
+  return out;
 });
 ipcMain.handle('radio:click', (_e, id) => rb('/json/url/' + encodeURIComponent(String(id))).then(() => true, () => false)); // counts the listen, as the directory asks
 
@@ -854,7 +893,7 @@ function showNotch() {
     notch.setAlwaysOnTop(true, 'screen-saver');
     notch.setIgnoreMouseEvents(true, { forward: true });
     notch.loadFile(path.join(__dirname, 'src', 'notch.html'));
-    notch.webContents.once('did-finish-load', () => { notch.webContents.send('status', status); notch.showInactive(); notchTrack(); });
+    notch.webContents.once('did-finish-load', () => { notch.webContents.send('status', status); notchGlassSend(); notch.showInactive(); notchTrack(); });
   } else { notch.webContents.send('status', status); notch.showInactive(); notchTrack(); }
 }
 function hideNotch() { if (notch && !notch.isDestroyed()) notch.hide(); notchHover(false); dock.hide(); }
@@ -876,7 +915,15 @@ function notchTrack() {
 }
 function restoreMain() { if (!win) return; const was = win.isVisible() && !win.isMinimized(); win.show(); if (win.isMinimized()) win.restore(); win.focus(); hideNotch(); if (!was && !STORE) UPD.onShow(); }
 ipcMain.on('notch:mouse', (_e, ignore) => notchHover(!ignore));
-const overlayCmd = c => { if (c === 'open') return restoreMain(); if (win) win.webContents.send('cmd', c); };
+const overlayCmd = c => {
+  if (c === 'open') return restoreMain();
+  // The notch's own buttons: almost transparent on/off, turn into the bubble, hide it (the page saves the choice in Settings).
+  if (c === 'glass') { prefs.notchGlass = !prefs.notchGlass; notchGlassSend(); if (win) win.webContents.send('cmd', 'notch-glass:' + (prefs.notchGlass ? 1 : 0)); return; }
+  if (c === 'to-bubble') return setOverlayStyle('bubble');
+  if (c === 'to-hide') return setOverlayStyle('off');
+  if (win) win.webContents.send('cmd', c);
+};
+function notchGlassSend() { if (notch && !notch.isDestroyed()) notch.webContents.send('notch:glass', !!prefs.notchGlass); }
 ipcMain.on('notch:cmd', (_e, c) => overlayCmd(c));
 // What appears while the window is minimised: 'notch' (top centre), 'bubble' (right edge) or 'off' (taskbar only).
 const overlayStyle = () => prefs.notchStyle === 'off' || prefs.notch === false ? 'off' : prefs.notchStyle === 'bubble' ? 'bubble' : 'notch';
@@ -893,6 +940,7 @@ function overlayMenu(w) {
     { label: 'Dynamic notch at the top', type: 'radio', checked: st === 'notch', click: () => setOverlayStyle('notch') },
     { label: 'Bubble on the right edge', type: 'radio', checked: st === 'bubble', click: () => setOverlayStyle('bubble') },
     { label: 'Hide it (minimise to the taskbar)', click: () => setOverlayStyle('off') },
+    ...(st === 'notch' ? [{ label: 'Almost transparent notch', type: 'checkbox', checked: !!prefs.notchGlass, click: () => overlayCmd('glass') }] : []),
     ...(st === 'bubble' ? [{ label: 'Move the bubble back to the right edge', click: () => dock.home() }] : []),
     { type: 'separator' }, { label: 'Quit', click: () => app.quit() }]).popup({ window: w });
 }

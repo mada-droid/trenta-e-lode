@@ -14,7 +14,9 @@ The app connects to these services, and only for the purpose described:
 
 | Service | When | What is sent |
 |---|---|---|
-| Open-Meteo geocoding | You search your city for prayer times | The city name you type |
+| Open-Meteo geocoding | You search your city for prayer times, or a city on the radio globe | The city name you type |
+| Open-Meteo forecast | You open World radio, play a station or pick a city | Coordinates only (the capitals, the station's or the city's position) |
+| OpenStreetMap Nominatim | You play a station that has a position | The station's coordinates, to show the name of its town |
 | quran.com, duasrevival.com | Once, to download Qur'an passages and adhkar | Nothing about you |
 | GitHub (this project's releases) | To download background videos and to check for updates | Nothing about you |
 | YouTube | To play lofi radios and video lectures, and to check video links suggested by an AI | The video or search you play |

@@ -68,7 +68,7 @@ function mediaFile(url, title, sub, { video, lofi, onEnd } = {}) {
 }
 function mediaYt(id, title, sub, { lofi, onEnd } = {}) {
   MEDIA.lofi = !!lofi; MEDIA.ytEnd = onEnd || null;
-  mediaShow('yt', `<div class="mbody"><iframe id="media-yt" src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1&playsinline=1" allow="autoplay; encrypted-media; fullscreen"></iframe></div>${lofi ? mediaPlCtl() : ''}`, title, sub);
+  mediaShow('yt', `<div class="mbody"><iframe id="media-yt" src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&enablejsapi=1&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3&controls=0&disablekb=1&fs=0" allow="autoplay; encrypted-media; fullscreen"></iframe></div>${lofi ? mediaPlCtl() : ''}`, title, sub);
   const f = $('#media-yt');
   f.addEventListener('load', () => { const hi = () => f.contentWindow && f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 2, channel: 'widget' }), '*'); hi(); setTimeout(hi, 800); setTimeout(hi, 2500); });
 }
@@ -77,6 +77,7 @@ window.addEventListener('message', e => {
   let d; try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch { return; }
   const st = d && (d.event === 'onStateChange' ? d.info : d.event === 'infoDelivery' && d.info ? d.info.playerState : null);
   if (d && d.event === 'onReady' && MEDIA.lofi) f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [Math.round(S.settings.lofi.vol * 100)], id: 2, channel: 'widget' }), '*');
+  if (st != null) { if (st === 1 && MEDIA.ytState !== 1) MEDIA.ytSince = Date.now(); MEDIA.ytState = st; }
   if (st === 0 && MEDIA.ytEnd) { const fn = MEDIA.ytEnd; MEDIA.ytEnd = null; fn(); }
   if (d && d.event === 'onError' && MEDIA.ytEnd) { toast('This YouTube video cannot be played here: skipping it.'); const fn = MEDIA.ytEnd; MEDIA.ytEnd = null; setTimeout(fn, 1200); }
 });

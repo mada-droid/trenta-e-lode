@@ -1,7 +1,7 @@
 {
   "name": "trenta-e-lode",
   "productName": "Full Mark",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "A free study planner for university students: your own subjects, a study plan generated from your files, Pomodoro with a lofi focus mode, flashcards, prayer times for any city, adhkar and Qur'an reminders.",
   "main": "main.js",
   "license": "MIT",
@@ -22,7 +22,8 @@
     "adhan": "^4.4.3",
     "electron-updater": "^6.8.11",
     "katex": "^0.16.11",
-    "pdf-lib": "^1.17.1"
+    "pdf-lib": "^1.17.1",
+    "three": "^0.170.0"
   },
   "devDependencies": {
     "electron": "^45.5.0",

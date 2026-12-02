@@ -25,7 +25,7 @@
     nav.querySelectorAll('#menu button').forEach(b => { const l = b.querySelector('.lb'); if (l) b.title = mini ? l.textContent : ''; });
     const s = nav.querySelector('.subj-btn b'); const sb = nav.querySelector('.subj-btn'); if (sb && s) sb.title = mini ? s.textContent : '';
   }
-  function toggle() { mini = !mini; store(); apply(); if (typeof SFX !== 'undefined') SFX.tick(mini ? 0.2 : 0.6); }
+  function toggle() { mini = !mini; store(); apply(); if (typeof SFX !== 'undefined') SFX.swoosh(!mini); }
   btn.addEventListener('click', e => { e.stopPropagation(); toggle(); });
   document.addEventListener('keydown', e => { if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b' && !e.target.closest('input, textarea, select')) { e.preventDefault(); toggle(); } });
 

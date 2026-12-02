@@ -18,7 +18,7 @@ function render() {
     ${pr ? `<span class="pr">${esc(pr.name)} ${esc(pr.hhmm)}</span>` : ''}`;
   document.getElementById('full').innerHTML = `
     <div class="row"><span class="chip"><span class="dot" style="background:${S.subj.color}"></span>${esc(S.subj.short)}</span><span class="task">${esc(p.task || 'No task linked')}</span>
-      <span class="foot ${S.hol && S.hol.kind === 'ramadan' ? 'ram' : ''}">${esc(S.hol ? S.hol.name + ' · ' : '')}${esc(S.hijri || '')}</span></div>
+      <span class="foot ${S.hol && S.hol.kind === 'ramadan' ? 'ram' : ''}">${esc(S.hol ? S.hol.name + ' · ' : '')}${esc(S.hijri || '')}</span><span class="ovl"><button data-c="glass" class="${document.body.classList.contains('glass') ? 'on' : ''}" title="Almost transparent notch">◐</button><button data-c="to-bubble" title="Turn into the bubble">◉</button><button data-c="to-hide" title="Hide it (minimise to the taskbar)">✕</button></span></div>
     <div class="row"><span class="big" style="color:${p.running ? col : '#f1ebe0'}">${p.txt}</span>
       <div style="flex:1;display:grid;gap:5px;margin-left:6px"><span class="foot">${esc(p.label)}${p.running ? '' : ' · paused'} · ${p.today} 🍅 today</span><div class="prog"><i style="width:${(1 - p.frac) * 100}%;background:${col}"></i></div></div>
       <button class="pri" data-c="toggle" title="${p.running ? 'Pause' : 'Start'}">${p.running ? '❚❚' : '▶'}</button><button data-c="skip" title="Skip">⏭</button>
@@ -26,6 +26,7 @@ function render() {
     <div class="row foot">${pr ? `🕌 <b>${esc(pr.name)}</b>&nbsp;at ${esc(pr.hhmm)} · in ${esc(pr.inTxt)}` : ''}<span class="sp"></span>${S.exam ? `📅 ${esc(S.exam.t)} in <b>&nbsp;${S.exam.days} d</b>` : ''}${S.lofi && S.lofi.on ? ` · ♫ ${esc(S.lofi.name)}` : ''}</div>`;
 }
 ov.on('status', s => { S = s; render(); });
+ov.on('notch:glass', on => { document.body.classList.toggle('glass', !!on); render(); });
 ov.on('pulse', () => { pill.classList.remove('pulse'); void pill.offsetWidth; pill.classList.add('pulse'); });
 // Open/close comes from the main process, which polls the cursor (works even when another app has focus).
 ov.on('notch:hover', over => pill.classList.toggle('open', !!over));
