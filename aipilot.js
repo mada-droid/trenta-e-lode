@@ -144,9 +144,15 @@ function run(opts) {
   const w = new BrowserWindow({ width: 1180, height: 860, title: `${site.name} · Full Mark`, autoHideMenuBar: true, show: true,
     ...(opts.hidden ? { x: -4000, y: 0 } : {}), // self-tests: off screen
     webPreferences: { session: ses, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
-  w.webContents.setWindowOpenHandler(() => ({ action: 'allow' })); // sign-in popups (Google, Apple, Microsoft)
+  w.webContents.setWindowOpenHandler(() => ({ action: 'allow' })); // sign-in popups (Apple, Microsoft, Google)
   let stopped = false;
   const step = (s, d) => { if (!stopped) try { opts.onStep(s, d || ''); } catch { /* page gone */ } };
+  // Google does not let anyone sign in inside another app's window ("This browser or app may not be secure"), so
+  // "Continue with Google" cannot work here: tell the page, which offers email sign-in or the AI's app / the browser.
+  let googleSaid = false;
+  const onNav = u => { if (!googleSaid && /^https:\/\/accounts\.google\.com\//.test(u || '')) { googleSaid = true; step('google', site.name); } };
+  w.webContents.on('did-navigate', (_e, u) => onNav(u));
+  w.webContents.on('did-create-window', (cw, d) => { onNav(d && d.url); cw.webContents.on('did-navigate', (_e, u) => onNav(u)); });
   w.on('closed', () => { if (!stopped) { stopped = true; try { opts.onStep('closed', ''); } catch { /* ignore */ } } });
   const alive = () => !stopped && !w.isDestroyed();
   const js = async code => { if (!alive()) throw new Error('closed'); return w.webContents.executeJavaScript(code, true); };

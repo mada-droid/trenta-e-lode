@@ -125,14 +125,12 @@ function aiNewFiles(sel) {
   const sd = SDATA[sel.folder] || { files: {} }, proc = new Set(sd.data?.processed || []);
   return Object.entries(sd.files || {}).flatMap(([a, xs]) => xs.map(x => a + '/' + x.name)).filter(r => !proc.has(r));
 }
-// Every "Ask" goes through here: Claude Code works in the data folder; ChatGPT, Claude and Gemini open in their own
-// desktop app or in the user's browser (asked the first time, remembered if they tick the box). Never in a window inside
-// Full Mark: Google and the AI sites refuse to sign in there ("This browser or app may not be secure").
+// Every "Ask" goes through here: Claude Code works in the data folder; ChatGPT, Claude and Gemini are asked automatically
+// in a Full Mark window. Google refuses to sign in inside other apps' windows: the progress window then offers email
+// sign-in or the AI's own app / the browser (aiWhere).
 function aiAsk(sel, ai, note) {
   if (ai === 'claude-code') return askAi(sel, ai, note, 'cli');
-  const via = (S.settings.aiVia || {})[ai];
-  if (via === 'app' || via === 'web') return askAi(sel, ai, note, via);
-  return aiWhere(sel, ai, note);
+  return askAi(sel, ai, note, 'auto'); // Full Mark does it all in its own window; "Do it by hand" = its app or the browser
 }
 async function aiWhere(sel, ai, note) {
   sub.aiPending = { sel: sel.id, ai, note };
@@ -145,7 +143,6 @@ async function aiWhere(sel, ai, note) {
         <button data-a="ai-go" data-via="app" class="${found ? 'found' : ''}"><span class="big">🖥️</span><b>The ${n} app</b><small>${AI_FOUND === null ? 'Looking for it on this computer…' : found ? 'Installed on this computer ✓' : 'Not found here. If it does not open, your browser is used instead.'}</small></button>
         <button data-a="ai-go" data-via="web"><span class="big">🌐</span><b>In the browser</b><small>${AI_WEB[ai] || ''} in your usual browser, where you may already be signed in</small></button>
       </div>
-      <label class="row small" style="margin-top:12px"><input type="checkbox" id="ai-remember" checked> Remember my choice for ${n} (you can change it on the Materials page)</label>
       <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn" data-a="ai-where-cancel">Cancel</button></div>
 `);
   };
@@ -175,18 +172,20 @@ const AI_STEPS = [['files', 'Combine your files by type'], ['open', 'Open {n}'],
 function aiAutoLine() {
   const w = AIWAIT; if (!w) return '';
   const n = aiName(w.ai);
-  return { files: 'Preparing your files…', open: `Opening ${n}…`, login: `Sign in to ${n} in its window: the app carries on by itself.`, attach: 'Attaching your files…', write: 'Writing the request…', upload: 'Uploading and sending…',
+  return { files: 'Preparing your files…', open: `Opening ${n}…`, login: `Sign in to ${n} in its window: the app carries on by itself.`, google: `Google does not allow signing in inside another app.`, attach: 'Attaching your files…', write: 'Writing the request…', upload: 'Uploading and sending…',
     sent: `Sent. ${n} is answering: this can take a few minutes.`, import: 'Importing the answer…', done: 'Done ✓ Your plan is updated.', closed: `The ${n} window was closed.`, error: 'Stopped: ' + (w.detail || 'something went wrong') }[w.step] || '';
 }
 function aiAuto() {
   const w = AIWAIT; if (!w || w.via !== 'auto') return;
-  const n = esc(aiName(w.ai)), order = AI_STEPS.map(x => x[0]), cur = w.step === 'login' ? order.indexOf('open') : w.step === 'done' ? order.length : order.indexOf(w.step);
+  const n = esc(aiName(w.ai)), order = AI_STEPS.map(x => x[0]), cur = w.step === 'login' || w.step === 'google' ? order.indexOf('open') : w.step === 'done' ? order.length : order.indexOf(w.step);
   const bad = ['closed', 'error'].includes(w.step);
   modal(`<div class="ai-auto"><h2>Asking ${n} for you</h2>
     <p class="small muted">${w.n ? `${plural(w.n, 'file')} went into ${plural(w.att, 'attachment')} (all PDFs in one PDF, all images in one PDF, all text files in one file).` : 'No new files: only your note is sent.'} You can keep studying: everything happens in the ${n} window, and the plan updates by itself.</p>
     <ol class="ai-run">${AI_STEPS.map(([k, t], i) => `<li class="${i < cur || w.step === 'done' ? 'ok' : i === cur && !bad ? 'now' : ''}">${esc(t.replace('{n}', aiName(w.ai)))}</li>`).join('')}</ol>
     ${w.step === 'login' ? `<div class="ai-note">🔑 <b>Sign in to ${n}</b> in the window that opened. You only need to do this once: then the app attaches the files and sends the request by itself.</div>` : ''}
-    ${bad ? `<div class="ai-note bad">${esc(aiAutoLine())}</div>` : w.step === 'done' ? `<div class="ai-note ok">${esc(aiAutoLine())}</div>` : w.step === 'login' ? '' : `<div class="ai-listen"><span class="ai-dot"></span> ${esc(aiAutoLine())}</div>`}
+    ${w.step === 'google' ? `<div class="ai-note">🔑 <b>Google does not allow signing in inside another app</b>, so <i>Continue with Google</i> cannot work in this window. ${w.ai === 'gemini' ? '' : `If you can, sign in to ${n} with your email address instead: the app then carries on by itself. `}Or use ${n} in its own app or in your browser, where you are already signed in: the files and the instructions are prepared for you.
+      <div class="row" style="margin-top:8px"><button class="btn sm pri" data-a="ai-manual">Use the ${n} app or my browser</button></div></div>` : ''}
+    ${bad ? `<div class="ai-note bad">${esc(aiAutoLine())}</div>` : w.step === 'done' ? `<div class="ai-note ok">${esc(aiAutoLine())}</div>` : w.step === 'login' || w.step === 'google' ? '' : `<div class="ai-listen"><span class="ai-dot"></span> ${esc(aiAutoLine())}</div>`}
     <div class="row" style="margin-top:12px">${w.step !== 'done' && w.step !== 'closed' ? `<button class="btn sm" data-a="ai-show">Show the ${n} window</button>` : ''}${bad ? `<button class="btn sm pri" data-a="ai-retry">Try again</button>` : ''}
       ${w.step !== 'done' ? `<a href="#" class="small" data-a="ai-manual">Do it by hand instead</a>` : ''}<span class="sp"></span><button class="btn" data-a="ai-stop">${w.step === 'done' ? 'Close' : 'Hide'}</button></div></div>`);
 }
@@ -194,7 +193,7 @@ const aiAutoOpen = () => !$('#modal').classList.contains('hidden') && !!$('.ai-a
 window.api.on('ai:progress', p => {
   if (!AIWAIT || AIWAIT.name !== p.name) return;
   AIWAIT.step = p.step; AIWAIT.detail = p.detail || '';
-  if (aiAutoOpen()) aiAuto(); else if (p.step === 'login') { aiAuto(); } else { const l = $('#ai-listen-card'); if (l) l.innerHTML = aiListenHtml(); }
+  if (aiAutoOpen()) aiAuto(); else if (p.step === 'login' || p.step === 'google') { aiAuto(); } else { const l = $('#ai-listen-card'); if (l) l.innerHTML = aiListenHtml(); }
   if (p.step === 'error') window.api.notify('Full Mark', aiAutoLine());
 });
 window.api.on('ai:answer', async a => {

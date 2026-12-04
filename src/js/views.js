@@ -713,13 +713,12 @@ V.prayers = () => {
 };
 
 // ─── Materials: upload per subject/topic, build the plan, ask an AI ───────
-const AIS = [['claude-code', 'Claude Code', 'Works in your data folder: reads the files and updates the subject by itself.'], ['claude', 'Claude', 'claude.ai · its app or your browser'], ['chatgpt', 'ChatGPT', 'chatgpt.com · its app or your browser'], ['gemini', 'Gemini', 'gemini.google.com · its app or your browser']];
+const AIS = [['claude-code', 'Claude Code', 'Works in your data folder: reads the files and updates the subject by itself.'], ['claude', 'Claude', 'claude.ai, done for you'], ['chatgpt', 'ChatGPT', 'chatgpt.com, done for you'], ['gemini', 'Gemini', 'gemini.google.com, done for you']];
 let HAS_CLAUDE = null;
-// Where ChatGPT, Claude or Gemini open: their desktop app or the browser (chosen the first time, see aiAsk in events.js).
+// What "Ask" does for ChatGPT, Claude or Gemini (see aiAsk in events.js).
 function aiViaLine(ai) {
-  const n = esc((AIS.find(x => x[0] === ai) || AIS[2])[1]), via = (S.settings.aiVia || {})[ai];
-  const how = `Your files and the instructions are prepared for you: drag them into the chat, paste, send, then copy the answer and the plan updates by itself.`;
-  return via ? `Opens in ${via === 'app' ? 'the ' + n + ' app' : 'your browser'} · <a href="#" data-a="ai-via-reset" data-k="${ai}">change</a>. ${how}` : `Opens ${n} in its own app or in your browser (you choose). ${how}`;
+  const n = esc((AIS.find(x => x[0] === ai) || AIS[2])[1]);
+  return `The app does it all: it combines your files by type, opens ${n} in a window, attaches them, sends the request and imports the answer. Sign in the first time only${ai === 'gemini' ? ' (Google sign-in does not work inside other apps: you can use the Gemini app or your browser from the progress window)' : ' (with your email: Google sign-in does not work inside other apps; the progress window then offers the ' + n + ' app or your browser)'}.`;
 }
 V.materials = () => {
   if (!hasSubjects()) return `<h1>Materials</h1><p class="sub">Your files, one folder per topic, for every subject.</p>` + welcomeCard();
