@@ -713,8 +713,14 @@ V.prayers = () => {
 };
 
 // ─── Materials: upload per subject/topic, build the plan, ask an AI ───────
-const AIS = [['claude-code', 'Claude Code', 'Works in your data folder: reads the files and updates the subject by itself.'], ['claude', 'Claude', 'claude.ai, done for you'], ['chatgpt', 'ChatGPT', 'chatgpt.com, done for you'], ['gemini', 'Gemini', 'gemini.google.com, done for you']];
+const AIS = [['claude-code', 'Claude Code', 'Works in your data folder: reads the files and updates the subject by itself.'], ['claude', 'Claude', 'claude.ai · its app or your browser'], ['chatgpt', 'ChatGPT', 'chatgpt.com · its app or your browser'], ['gemini', 'Gemini', 'gemini.google.com · its app or your browser']];
 let HAS_CLAUDE = null;
+// Where ChatGPT, Claude or Gemini open: their desktop app or the browser (chosen the first time, see aiAsk in events.js).
+function aiViaLine(ai) {
+  const n = esc((AIS.find(x => x[0] === ai) || AIS[2])[1]), via = (S.settings.aiVia || {})[ai];
+  const how = `Your files and the instructions are prepared for you: drag them into the chat, paste, send, then copy the answer and the plan updates by itself.`;
+  return via ? `Opens in ${via === 'app' ? 'the ' + n + ' app' : 'your browser'} · <a href="#" data-a="ai-via-reset" data-k="${ai}">change</a>. ${how}` : `Opens ${n} in its own app or in your browser (you choose). ${how}`;
+}
 V.materials = () => {
   if (!hasSubjects()) return `<h1>Materials</h1><p class="sub">Your files, one folder per topic, for every subject.</p>` + welcomeCard();
   const sel = subjDef(sub.ms || CUR), sd = SDATA[sel.folder] || { files: {} }, proc = new Set((sd.data && sd.data.processed) || []);
@@ -749,7 +755,7 @@ V.materials = () => {
         <p class="small muted">${fresh.length ? `An AI can read ${fresh.length === all.length ? 'your' : 'the ' + plural(fresh.length, 'new')} ${fresh.length === 1 ? 'file' : 'files'}` : all.length ? `All ${plural(all.length, 'file')} have been processed by an AI already ✓. You can still ask with a note` : 'Upload files first, or ask with a note'} and write real topics, objectives, YouTube videos (in ${esc(S.settings.videoLang)}), flashcards and a smarter calendar.</p>
         <div class="ai-pick">${AIS.filter(([k]) => k !== 'claude-code' || HAS_CLAUDE).map(([k, l, d]) => `<button class="${ai === k ? 'on' : ''}" data-a="ai-pick" data-k="${k}"><b>${l}</b><small>${d}</small></button>`).join('')}</div>
         <form data-form="ai" class="grid"><textarea name="note" placeholder="Notes for the AI (optional): e.g. “the exam is on 18 June”, “focus on exercises”…"></textarea>
-          <div class="row"><button class="btn cta">${ic('spark', 15)} Ask ${esc((AIS.find(x => x[0] === ai) || AIS[2])[1])}</button><span class="small muted">${ai === 'claude-code' ? 'Opens Claude Code in your data folder.' : `The app does it all: it combines your files by type, opens ${esc((AIS.find(x => x[0] === ai) || AIS[2])[1])} in a window, attaches them, sends the request and imports the answer. Sign in the first time only.`}</span></div>
+          <div class="row"><button class="btn cta">${ic('spark', 15)} Ask ${esc((AIS.find(x => x[0] === ai) || AIS[2])[1])}</button><span class="small muted">${ai === 'claude-code' ? 'Opens Claude Code in your data folder.' : aiViaLine(ai)}</span></div>
           ${AIWAIT && AIWAIT.subj === sel.id ? `<div class="ai-listen"><span id="ai-listen-card">${aiListenHtml()}</span> <a href="#" data-a="ai-steps">${AIWAIT.via === 'auto' ? 'show progress' : 'show the steps'}</a></div>` : ''}</form>
         ${ai !== 'claude-code' ? `<form data-form="ai-import" class="grid" style="margin-top:12px"><label class="f">4 · Paste the AI’s answer here<textarea name="json" placeholder="The JSON the AI wrote (with or without the \`\`\`json fences)"></textarea></label>
           <div class="row"><button class="btn pri">Import</button><span class="small muted">Videos are checked on YouTube; nothing you already have is deleted.</span></div></form>` : `<div class="row" style="margin-top:10px"><button class="btn sm" data-a="reload-plan">${ic('refresh', 15)} Reload when Claude has finished</button></div>`}

@@ -22,7 +22,7 @@ The app connects to these services, and only for the purpose described:
 | YouTube | To play lofi radios and video lectures, and to check video links suggested by an AI | The video or search you play |
 | Radio Browser (radio-browser.info) | You open World radio or play a station | Your search, and the station you play (counted, as the directory asks) |
 | DuckDuckGo and the course pages it finds | You press *Look up* on a subject code | The code, university and subject name you typed |
-| Claude, ChatGPT or Gemini | You press *Ask* for that AI | Your request, your note and the new files of that subject, in a window signed in with **your own** account on that service |
+| Claude, ChatGPT or Gemini | You press *Ask* for that AI | Your request, your note and the new files of that subject, which you send yourself in that AI's app or your browser, signed in with **your own** account |
 
 Each service handles that data under its own privacy policy. The app does not send your data anywhere else, and nothing is sent to an AI unless you press *Ask*.
 

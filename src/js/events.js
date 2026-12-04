@@ -125,6 +125,15 @@ function aiNewFiles(sel) {
   const sd = SDATA[sel.folder] || { files: {} }, proc = new Set(sd.data?.processed || []);
   return Object.entries(sd.files || {}).flatMap(([a, xs]) => xs.map(x => a + '/' + x.name)).filter(r => !proc.has(r));
 }
+// Every "Ask" goes through here: Claude Code works in the data folder; ChatGPT, Claude and Gemini open in their own
+// desktop app or in the user's browser (asked the first time, remembered if they tick the box). Never in a window inside
+// Full Mark: Google and the AI sites refuse to sign in there ("This browser or app may not be secure").
+function aiAsk(sel, ai, note) {
+  if (ai === 'claude-code') return askAi(sel, ai, note, 'cli');
+  const via = (S.settings.aiVia || {})[ai];
+  if (via === 'app' || via === 'web') return askAi(sel, ai, note, via);
+  return aiWhere(sel, ai, note);
+}
 async function aiWhere(sel, ai, note) {
   sub.aiPending = { sel: sel.id, ai, note };
   const n = esc(aiName(ai));
@@ -134,8 +143,10 @@ async function aiWhere(sel, ai, note) {
       <p class="small muted">If the ${n} app is installed on this computer you can use it: you are already signed in there. Otherwise ${n} opens in your browser.</p>
       <div class="ai-where">
         <button data-a="ai-go" data-via="app" class="${found ? 'found' : ''}"><span class="big">🖥️</span><b>The ${n} app</b><small>${AI_FOUND === null ? 'Looking for it on this computer…' : found ? 'Installed on this computer ✓' : 'Not found here. If it does not open, your browser is used instead.'}</small></button>
-        <button data-a="ai-go" data-via="web"><span class="big">🌐</span><b>In the browser</b><small>${AI_WEB[ai] || ''}</small></button>
+        <button data-a="ai-go" data-via="web"><span class="big">🌐</span><b>In the browser</b><small>${AI_WEB[ai] || ''} in your usual browser, where you may already be signed in</small></button>
       </div>
+      <label class="row small" style="margin-top:12px"><input type="checkbox" id="ai-remember" checked> Remember my choice for ${n} (you can change it on the Materials page)</label>
+      <div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn" data-a="ai-where-cancel">Cancel</button></div>
 `);
   };
   draw();
@@ -387,7 +398,7 @@ document.addEventListener('click', async e => {
     case 'rep-fopt': { const ok = d.ok === '1'; S.follow[d.k] = { ok, at: Date.now(), tries: ((S.follow[d.k] || {}).tries || 0) + 1 }; save(); toast(ok ? '✓ Right!' : '✗ Not quite: it stays here for next time'); el.classList.add(ok ? 'right' : 'wrong'); setTimeout(render, ok ? 600 : 1400); break; }
     case 'follow-go': e.preventDefault(); go('mistakes', { f: 'rep' }); break;
     case 'ainotes-all': sub.all = d.v === '1'; render(); break;
-    case 'ainote-again': { const r = S.requests.find(x => x.id === d.id); if (!r) break; const sel = subjDef(r.subj); if (r.ai === 'claude-code') askAi(sel, r.ai, r.note, 'cli'); else askAi(sel, r.ai, r.note, 'auto'); break; }
+    case 'ainote-again': { const r = S.requests.find(x => x.id === d.id); if (!r) break; const sel = subjDef(r.subj); if (r.ai === 'claude-code') askAi(sel, r.ai, r.note, 'cli'); else aiAsk(sel, r.ai, r.note); break; }
     case 'err-new': errModal(d.topic); break;
     case 'err-filter': sub.f = d.f; render(); break;
     case 'err-toggle': { const x = S.errors.find(y => y.id === d.id); x.resolved = !x.resolved; save(); render(); break; }
@@ -457,10 +468,11 @@ document.addEventListener('click', async e => {
       if ($('#ai-remember')?.checked) { (S.settings.aiVia ||= {})[p.ai] = d.via; save(); }
       sub.aiPending = null; closeModal(); await askAi(subjDef(p.sel), p.ai, p.note, d.via); break;
     }
+    case 'ai-where-cancel': sub.aiPending = null; closeModal(); break;
     case 'ai-via-reset': e.preventDefault(); delete (S.settings.aiVia || {})[d.k]; save(); render(); toast('Next time you will be asked again: app or browser.'); break;
     case 'ai-steps': e.preventDefault(); if (AIWAIT && AIWAIT.via === 'auto') aiAuto(); else aiSteps(); break;
     case 'ai-show': if (AIWAIT?.name && !(await window.api.aiPilotShow(AIWAIT.name))) toast('That window is closed: press Try again.'); break;
-    case 'ai-retry': if (AIWAIT) { const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = null; closeModal(); await askAi(subjDef(w.subj), w.ai, w.note || '', 'auto'); } break;
+    case 'ai-retry': if (AIWAIT) { const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = null; closeModal(); await aiAsk(subjDef(w.subj), w.ai, w.note || ''); } break;
     case 'ai-manual': e.preventDefault(); if (AIWAIT) { const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = null; closeModal(); aiWhere(subjDef(w.subj), w.ai, w.note || ''); } break;
     case 'ai-copy': if (AIWAIT) { await window.api.aiCopy(AIWAIT.prompt); toast('Instructions copied: click the chat box and press Ctrl V.'); } break;
     case 'ai-folder': if (AIWAIT?.folder) window.api.aiFolder(AIWAIT.folder); break;
@@ -560,7 +572,7 @@ document.addEventListener('submit', async e => {
   if (kind === 'ainote-ask') {
     const note = (fd.note || '').trim(); if (!note) return toast('Write your question for the AI first');
     const sel = subjDef(CUR), ai = fd.ai || 'chatgpt'; sub.ai = ai;
-    askAi(sel, ai, note, ai === 'claude-code' ? 'cli' : 'auto');
+    aiAsk(sel, ai, note);
   }
   if (kind === 'upload') {
     const sel = subjDef(sub.ms || CUR), arg = fd.arg.trim();
@@ -573,8 +585,7 @@ document.addEventListener('submit', async e => {
     const sel = subjDef(sub.ms || CUR), note = fd.note.trim();
     if (!aiNewFiles(sel).length && !note) return toast('No new files: upload something, or write a note for the AI.');
     const ai = sub.ai || (HAS_CLAUDE ? 'claude-code' : 'chatgpt');
-    if (ai === 'claude-code') return askAi(sel, ai, note, 'cli');
-    askAi(sel, ai, note, 'auto'); // the app does it all; "Do it by hand instead" is in the progress window
+    aiAsk(sel, ai, note); // its own app or the browser, asked the first time
   }
   if (kind === 'pl-yt') {
     const id = ytIdOf(fd.u); if (!id) return toast('That is not a YouTube video link');
@@ -656,7 +667,10 @@ window.api.on('cmd', c => {
   if (String(c).startsWith('notch-glass:')) { S.settings.notchGlass = c.endsWith('1'); save(); settingsSync(); }
   if (String(c).startsWith('notch-style:')) { S.settings.notchStyle = c.slice(12); S.settings.notch = S.settings.notchStyle !== 'off'; save(); sendPrefs(); settingsSync(); }
   if (c === 'zen-exit' && zen) { zen = false; document.body.classList.remove('zen', 'zen-yt'); $('#zen').innerHTML = ''; radioCover(); render(); }
+  statusNow();
 });
+// The notch and the bubble redraw from the status: send it straight away (and once more when the music has started).
+function statusNow() { lastStatus = 0; tick(); setTimeout(() => { lastStatus = 0; tick(); }, 350); }
 // Frameless window (Windows): our own buttons, drag by the top bar, double-click to maximise.
 document.addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (b) window.api.win(b.dataset.w); });
 let rClick = { d: null, t: 0 };
