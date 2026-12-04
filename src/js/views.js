@@ -713,12 +713,16 @@ V.prayers = () => {
 };
 
 // ─── Materials: upload per subject/topic, build the plan, ask an AI ───────
-const AIS = [['claude-code', 'Claude Code', 'Works in your data folder: reads the files and updates the subject by itself.'], ['claude', 'Claude', 'claude.ai, done for you'], ['chatgpt', 'ChatGPT', 'chatgpt.com, done for you'], ['gemini', 'Gemini', 'gemini.google.com, done for you']];
+const AIS = [['claude-code', 'Claude Code', 'Works in your data folder: reads the files and updates the subject by itself.'], ['claude', 'Claude', 'your Claude app or claude.ai'], ['chatgpt', 'ChatGPT', 'your ChatGPT app or chatgpt.com'], ['gemini', 'Gemini', 'your Gemini app or gemini.google.com']];
 let HAS_CLAUDE = null;
-// What "Ask" does for ChatGPT, Claude or Gemini (see aiAsk in events.js).
+// What "Ask" does for ChatGPT, Claude or Gemini (see aiAsk in events.js): the student's own app, or the browser.
 function aiViaLine(ai) {
-  const n = esc((AIS.find(x => x[0] === ai) || AIS[2])[1]);
-  return `The app does it all: it combines your files by type, opens ${n} in a window, attaches them, sends the request and imports the answer. Sign in the first time only${ai === 'gemini' ? ' (Google sign-in does not work inside other apps: you can use the Gemini app or your browser from the progress window)' : ' (with your email: Google sign-in does not work inside other apps; the progress window then offers the ' + n + ' app or your browser)'}.`;
+  const n = esc((AIS.find(x => x[0] === ai) || AIS[2])[1]), set = (S.settings.aiVia || {})[ai];
+  if (AI_FOUND === null && !aiViaLine.asked) { aiViaLine.asked = true; aiAppsKnown().then(() => { if (view === 'materials') render(); }); }
+  const has = !!(AI_FOUND && AI_FOUND[ai]), via = set === 'web' || set === 'app' ? set : has ? 'app' : 'web';
+  const where = via === 'app' ? `your ${n} app${has ? '' : ' (if it is installed)'}` : `your browser (${esc(AI_WEB[ai] || '')})`;
+  const other = via === 'app' ? `<a href="#" data-a="ai-via" data-k="${ai}" data-via="web">use the browser instead</a>` : has || set === 'web' ? `<a href="#" data-a="ai-via" data-k="${ai}" data-via="app">use the ${n} app instead</a>` : '';
+  return `Opens ${where}, where you are already signed in${other ? ' · ' + other : ''}. Full Mark combines your files, copies the instructions and imports the answer as soon as you copy it.`;
 }
 V.materials = () => {
   if (!hasSubjects()) return `<h1>Materials</h1><p class="sub">Your files, one folder per topic, for every subject.</p>` + welcomeCard();

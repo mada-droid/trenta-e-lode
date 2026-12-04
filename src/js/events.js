@@ -125,12 +125,14 @@ function aiNewFiles(sel) {
   const sd = SDATA[sel.folder] || { files: {} }, proc = new Set(sd.data?.processed || []);
   return Object.entries(sd.files || {}).flatMap(([a, xs]) => xs.map(x => a + '/' + x.name)).filter(r => !proc.has(r));
 }
-// Every "Ask" goes through here: Claude Code works in the data folder; ChatGPT, Claude and Gemini are asked automatically
-// in a Full Mark window. Google refuses to sign in inside other apps' windows: the progress window then offers email
-// sign-in or the AI's own app / the browser (aiWhere).
-function aiAsk(sel, ai, note) {
+// Every "Ask" goes through here: Claude Code works in the data folder; ChatGPT, Claude and Gemini open in the student's
+// own desktop app when it is installed, otherwise in their browser (or what they picked under the Ask button). Never in a
+// window inside Full Mark: Google refuses to sign in there ("This browser or app may not be secure").
+async function aiAppsKnown() { if (AI_FOUND === null) AI_FOUND = await window.api.aiApps().catch(() => ({})); return AI_FOUND || {}; }
+async function aiAsk(sel, ai, note) {
   if (ai === 'claude-code') return askAi(sel, ai, note, 'cli');
-  return askAi(sel, ai, note, 'auto'); // Full Mark does it all in its own window; "Do it by hand" = its app or the browser
+  const set = (S.settings.aiVia || {})[ai];
+  return askAi(sel, ai, note, set === 'web' || set === 'app' ? set : (await aiAppsKnown())[ai] ? 'app' : 'web');
 }
 async function aiWhere(sel, ai, note) {
   sub.aiPending = { sel: sel.id, ai, note };
@@ -208,13 +210,15 @@ window.api.on('ai:answer', async a => {
 });
 function aiSteps() {
   const w = AIWAIT; if (!w) return;
-  const n = esc(aiName(w.ai)), where = w.via === 'app' ? `The ${n} app` : `${n} (${AI_WEB[w.ai]}) in your browser`;
-  modal(`<h2>Ask ${n} in 3 steps</h2>
+  const n = esc(aiName(w.ai)), where = w.via === 'app' ? `Your ${n} app` : `${n} (${AI_WEB[w.ai]}) in your browser`, nf = Math.max(0, w.n - 1);
+  modal(`<h2>Ask ${n} in ${nf ? 4 : 3} steps</h2>
+    <p class="small muted">${where} just opened, where you are already signed in. ${nf ? `Your files are combined into ${plural(nf, 'attachment')}.` : 'No new files: only the instructions and your note.'}</p>
     <ol class="ai-steps">
-      <li><b>Attach the files.</b> ${where} and a folder with ${plural(w.n, 'file')} just opened. In that folder press <kbd>Ctrl</kbd> <kbd>A</kbd> and drag everything into the chat, including <i>00 - Instructions for the AI</i>.
-        <div class="row"><button class="btn sm ghost" data-a="ai-folder">${ic('folder', 14)} Open the folder again</button></div></li>
-      <li><b>Paste the instructions and send.</b> Click the chat box, press <kbd>Ctrl</kbd> <kbd>V</kbd>, then <kbd>Enter</kbd>.
-        <div class="row"><button class="btn sm" data-a="ai-copy">Copy the instructions again</button><span class="small muted">Used Ctrl C on the files? Press this first: Ctrl C replaced the instructions on the clipboard.</span></div></li>
+      <li><b>Paste the instructions.</b> Click the ${n} chat box and press <kbd>Ctrl</kbd> <kbd>V</kbd>: they are already copied.
+        <div class="row"><button class="btn sm ghost" data-a="ai-copy">Copy the instructions again</button></div></li>
+      ${nf ? `<li><b>Attach the files.</b> Press <button class="btn sm pri" data-a="ai-copy-files">Copy the files</button> then <kbd>Ctrl</kbd> <kbd>V</kbd> in the chat box again (or drag them from the folder that opened).
+        <div class="row"><button class="btn sm ghost" data-a="ai-folder">${ic('folder', 14)} Open the folder again</button></div></li>` : ''}
+      <li><b>Send</b> with <kbd>Enter</kbd> once the files have uploaded.</li>
       <li><b>Bring the answer back.</b> When ${n} has finished, press its <i>Copy</i> button (under the answer, or on the JSON block). Full Mark reads it and updates your topics, videos, flashcards and plan.
         <div class="ai-listen" id="ai-listen">${aiListenHtml()}</div>
         <details><summary class="small">Or paste the answer here yourself</summary><form data-form="ai-import" class="grid" style="margin-top:8px"><textarea name="json" placeholder="The JSON the AI wrote (with or without the \`\`\`json fences)"></textarea><div class="row"><button class="btn pri">Import</button></div></form></details></li>
@@ -473,6 +477,8 @@ document.addEventListener('click', async e => {
     case 'ai-show': if (AIWAIT?.name && !(await window.api.aiPilotShow(AIWAIT.name))) toast('That window is closed: press Try again.'); break;
     case 'ai-retry': if (AIWAIT) { const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = null; closeModal(); await aiAsk(subjDef(w.subj), w.ai, w.note || ''); } break;
     case 'ai-manual': e.preventDefault(); if (AIWAIT) { const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = null; closeModal(); aiWhere(subjDef(w.subj), w.ai, w.note || ''); } break;
+    case 'ai-copy-files': if (AIWAIT?.folder) { const k = await window.api.aiCopyFiles(AIWAIT.folder); toast(k ? `${plural(k, 'file')} copied: click the chat box and press Ctrl V.` : 'Drag the files from the folder instead.'); if (!k) window.api.aiFolder(AIWAIT.folder); } break;
+    case 'ai-via': (S.settings.aiVia ||= {})[d.k] = d.via; save(); render(); break;
     case 'ai-copy': if (AIWAIT) { await window.api.aiCopy(AIWAIT.prompt); toast('Instructions copied: click the chat box and press Ctrl V.'); } break;
     case 'ai-folder': if (AIWAIT?.folder) window.api.aiFolder(AIWAIT.folder); break;
     case 'ai-stop': closeModal(); if (AIWAIT && AIWAIT.via === 'auto') { if (AIWAIT.step === 'done' || AIWAIT.step === 'closed') { AIWAIT = null; render(); } else toast('Still working in the background: the plan updates by itself.'); } else if (AIWAIT) toast('Still listening: copy the AI’s answer whenever it is ready.'); break;

@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('api', {
   aiRequest: r => inv('ai:request', r),
   aiApps: fresh => inv('ai:apps', fresh),
   aiCopy: t => inv('ai:copy', t),
+  aiCopyFiles: f => inv('ai:copy-files', f),
   aiClip: () => inv('ai:clip'),
   aiFolder: f => inv('ai:folder', f),
   radioCountries: () => inv('radio:countries'),

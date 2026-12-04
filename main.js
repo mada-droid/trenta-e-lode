@@ -890,22 +890,15 @@ ipcMain.handle('ai:request', async (_e, r) => {
       items.push({ src, rel });
     }
     let lines = [];
-    if (via === 'auto') { // combined by type: every PDF in one PDF, every image in one PDF, every text file in one .txt
+    { // combined by type: every PDF in one PDF, every image in one PDF, every text file in one .txt (a few attachments, not dozens)
       const b = await PILOT.bundle(items, folder, r.subject);
       upload = b.files; lines = b.lines; attached.push(...b.files.map(f => path.basename(f)));
-    } else { // by hand: the files, flattened as "<topic> - <file>", next to the instructions
-      for (const { src, rel } of items) {
-        const flat = safe(rel.replace(/[\\/]+/g, ' - ')) || path.basename(rel), dst = path.join(folder, flat);
-        try { fs.linkSync(src, dst); } catch { try { fs.copyFileSync(src, dst); } catch { continue; } }
-        lines.push(`${flat}  →  ${rel}`); attached.push(flat);
-      }
     }
     prompt = [
       `I am a university student using the study app "Full Mark". Please turn my course material for the subject "${r.subject}" into study data for the app.`,
       '',
       !lines.length ? 'I have no files for this request: work from my notes below.'
-        : via === 'auto' ? 'My course files are attached to this message, combined by type. This is what each attachment contains. In "processed" and in the "f" fields of "resources" use the original paths written here, and give page numbers of the original file (not of the combined one):'
-        : 'My course files are attached to this message. Each attached file name stands for this path in the app (use the path on the right in "processed" and in the "f" fields of "resources"):',
+        : 'My course files are attached to this message, combined by type. This is what each attachment contains. In "processed" and in the "f" fields of "resources" use the original paths written here, and give page numbers of the original file (not of the combined one):',
       ...lines.map(l => '- ' + l), '',
       `If you cannot see the attached files, tell me so in one sentence and wait: do not invent their content.${via === 'auto' ? '' : ` (These instructions are also attached as "${INSTR}".)`}`, '',
       md.split('\n').slice(6).join('\n'),
@@ -934,6 +927,16 @@ ipcMain.handle('ai:request', async (_e, r) => {
 });
 ipcMain.handle('ai:copy', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
 ipcMain.handle('ai:clip', () => clipboard.readText());
+// The request's files (not the instructions) on the clipboard as files: one Ctrl V in the chat attaches them all.
+ipcMain.handle('ai:copy-files', async (_e, f) => {
+  const p = path.resolve(String(f || '')); if (!p.startsWith(path.resolve(hub, 'Requests') + path.sep) || !fs.existsSync(p)) return 0;
+  const files = fs.readdirSync(p).filter(n => n !== INSTR).map(n => path.join(p, n)).filter(x => fs.statSync(x).isFile());
+  if (!files.length || process.platform !== 'win32') return 0;
+  const list = files.map(x => "'" + x.replace(/'/g, "''") + "'").join(',');
+  const out = await runOut('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command',
+    `Add-Type -AssemblyName System.Windows.Forms; $c = New-Object System.Collections.Specialized.StringCollection; foreach ($p in @(${list})) { [void]$c.Add($p) }; [System.Windows.Forms.Clipboard]::SetFileDropList($c); 'ok ' + $c.Count`], 15000);
+  return /^ok /.test(out.trim()) ? files.length : 0;
+});
 ipcMain.handle('ai:folder', (_e, f) => { const p = path.resolve(String(f || '')); if (p.startsWith(path.resolve(hub, 'Requests') + path.sep)) shell.openPath(p); });
 
 // ─── Notch ───────────────────────────────────────────────────────────────
