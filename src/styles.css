@@ -669,7 +669,7 @@ body.compact #media { display: none; }
 .subj-li > button:first-child { flex: 1; min-width: 0; }
 .subj-ed { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 10px; border-radius: 10px; opacity: .6; }
 .subj-ed:hover { opacity: 1; background: var(--panel2); color: var(--text); }
-.subj-info { margin: -6px 0 14px; } .subj-info a { color: var(--accent); }
+.subj-info { margin: 12px 0 0; } .subj-info a { color: var(--accent); }
 .look-res { display: grid; gap: 8px; max-height: 300px; overflow: auto; padding: 2px; }
 .look-it, .look-pick { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); display: grid; gap: 3px; }
 .look-pick { border-color: color-mix(in srgb, var(--ok, #5fae7a) 55%, transparent); }

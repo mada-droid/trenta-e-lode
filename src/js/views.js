@@ -739,8 +739,8 @@ V.materials = () => {
   <div class="subj-cards">${subjects().map(s => { const f = SDATA[s.folder]?.files || {}; const n = Object.values(f).reduce((a, x) => a + x.length, 0);
     return `<button class="scard ${s.id === sel.id ? 'on' : ''}" data-a="ms" data-id="${s.id}" style="--c:${s.color}"><span class="band"></span><small>${esc(s.code || ' ')}</small><b>${esc(s.name)}</b><span class="row small"><span>${plural(n, 'file')}</span><span class="sp"></span><span class="faint">${s.exam ? 'exam ' + fmtDay(s.exam, { day: 'numeric', month: 'short' }) : 'no exam date'}</span></span></button>`; }).join('')}
     <button class="scard add" data-a="subj-add"><span class="band"></span><small>&nbsp;</small><b>+ Add a subject</b><span class="row small faint">name, exam date, colour</span></button></div>
+  ${subjInfoLine(sel)}
   <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;margin-top:16px">
-    ${subjInfoLine(sel)}
     <div class="grid">
       <div class="card"><h2>1 · Upload files · ${esc(short(sel))}</h2>
         <form data-form="upload" class="grid">
