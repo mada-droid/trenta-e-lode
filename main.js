@@ -918,9 +918,22 @@ ipcMain.on('ai:answer-ok', (_e, r) => { const f = r && answerWaits[r.name]; if (
 const DRIVE = require('./aidrive.js'), drives = {};
 function startDrive(name, ai, prompt, files) {
   for (const k of Object.keys(drives)) { drives[k].stop(); delete drives[k]; } // one at a time: it uses the keyboard
-  drives[name] = DRIVE.run({ ai, prompt, files, onStep: (step, detail) => {
-    if (win && !win.isDestroyed()) win.webContents.send('ai:progress', { name, step, detail });
+  const send = (ch, d) => { if (win && !win.isDestroyed()) win.webContents.send(ch, d); };
+  const d = drives[name] = DRIVE.run({ ai, prompt, files, onStep: async (step, detail) => {
+    send('ai:progress', { name, step, detail });
     if (['error', 'nocopy', 'closed'].includes(step)) logLine('ai drive', name, step, detail);
+    if (step !== 'answer') return;
+    // The chat's text, read from the page: the last JSON object in it that is not part of our own request.
+    let ok = false;
+    try {
+      const json = DRIVE.answerJson(fs.readFileSync(detail, 'utf8'), prompt);
+      if (json) ok = await new Promise(res => {
+        answerWaits[name] = res; send('ai:answer', { name, text: json });
+        setTimeout(() => { if (answerWaits[name] === res) { delete answerWaits[name]; res(false); } }, 120e3);
+      });
+    } catch (err) { logLine('ai drive answer', String(err)); }
+    if (ok) { d.stop(); delete drives[name]; }
+    else { logLine('ai drive', name, 'no JSON in the page text: trying the Copy buttons'); try { fs.writeFileSync(path.join(path.dirname(detail), 'go-copy'), ''); } catch { /* helper gone */ } }
   } });
   return true;
 }

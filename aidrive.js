@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
 
-const PS = String.raw`param([string]$Ai, [string]$Dir)
+const PS = String.raw`param([string]$Ai, [string]$Dir, [string]$HostRx)
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 Add-Type -TypeDefinition @"
@@ -43,6 +43,9 @@ $CT = [System.Windows.Automation.ControlType]
 $TS = [System.Windows.Automation.TreeScope]::Descendants
 function Say($step, $detail) { [Console]::Out.WriteLine((@{ step = $step; detail = [string]$detail; hwnd = [int64]$script:h } | ConvertTo-Json -Compress)); [Console]::Out.Flush() }
 $titleRx = @{ chatgpt = 'ChatGPT'; claude = '(^|[-|·—–] ?)Claude( ?[-|·—–]|$)'; gemini = 'Gemini' }[$Ai]
+# The site's address: the title changes to the conversation's name once the chat starts, the address stays.
+$siteRx = @{ chatgpt = '^https?://([a-z0-9-]+[.])*(chatgpt[.]com|openai[.]com)'; claude = '^https?://([a-z0-9-]+[.])*claude[.]ai'; gemini = '^https?://gemini[.]google[.]com' }[$Ai]
+if ($HostRx) { $siteRx = $HostRx } # self-tests with a local page
 $sendRx = '^(send|invia|envoyer|enviar|senden|absenden|verzenden|wyślij|gönder|отправить|إرسال|발송|送信|发送)\b'
 $stopRx = '^(stop|interrompi|arresta|ferma|arrêter|detener|parar|anhalten|stoppen|zatrzymaj|durdur|остановить|إيقاف|停止)'
 $copyRx = '^(copy|copia|copier|copiar|kopieren|kopiëren|kopiuj|kopyala|копировать|نسخ|コピー|复制)'
@@ -62,11 +65,12 @@ function FindWin {
   return [IntPtr]::Zero
 }
 function Root { try { return $AE::FromHandle($script:h) } catch { return $null } }
+# The buttons whose name matches, also those scrolled out of view (the Copy button of a long answer).
 function Buttons($root, $rx) {
   if (-not $root) { return @() }
   $cond = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::Button)
   $out = @()
-  try { foreach ($b in $root.FindAll($TS, $cond)) { $n = [string]$b.Current.Name; if ($n.Length -le 40 -and $n -match $rx -and -not $b.Current.IsOffscreen) { $out += $b } } } catch { }
+  try { foreach ($b in $root.FindAll($TS, $cond)) { $n = [string]$b.Current.Name; if ($n.Length -le 40 -and $n -match $rx) { $out += $b } } } catch { }
   return $out
 }
 function Composer($root) {
@@ -87,17 +91,39 @@ function Composer($root) {
     return $best
   } catch { return $null }
 }
+function Docs($root) { try { return @($root.FindAll($TS, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::Document)))) } catch { return @() } }
+# Is the chat's page still the one in front? Only "no" when the window shows web pages and none of them is the AI's
+# site or a sign-in page (an app has no tabs; a browser can show a sidebar page next to the tab).
+function PageOk {
+  $seen = $false
+  foreach ($d in (Docs (Root))) {
+    try { $u = [string]$d.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { continue }
+    if ($u -notmatch '^https?://') { continue }
+    $seen = $true
+    if ($u -match $siteRx -or $u -match '^https?://(accounts[.]google|auth[.]|login[.])') { return $true }
+  }
+  return -not $seen
+}
+# The text of the page (the whole chat), read through UI Automation: no clipboard, no need for the window to be in front.
+function PageText {
+  $best = ''
+  foreach ($d in (Docs (Root))) { try { $t = $d.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1); if ($t.Length -gt $best.Length) { $best = $t } } catch { } }
+  return $best
+}
 function Alive {
   if (-not [FmW]::IsWindow($script:h)) { $script:h = FindWin }
   if ($script:h -eq [IntPtr]::Zero) { return $false }
-  # Another tab in front (the title no longer names the AI): ask to go back to it, and wait.
-  $said = $false
-  while ([FmW]::IsWindow($script:h) -and [FmW]::Title($script:h) -notmatch $titleRx) {
-    $o = FindWin; if ($o -ne [IntPtr]::Zero) { $script:h = $o; break }
-    if (-not $said) { Say 'tab'; $said = $true }
-    Start-Sleep -Milliseconds 1000
+  # Another tab in front of the chat (its address is another site): ask to go back to it, and wait. Sign-in pages
+  # (accounts.google.com, auth.openai.com…) do not count.
+  if ($script:stage -ne 'open') {
+    $said = $false
+    while ([FmW]::IsWindow($script:h)) {
+      if (PageOk) { break }
+      if (-not $said) { Say 'tab'; $said = $true }
+      Start-Sleep -Milliseconds 1500
+    }
+    if ($said) { Say $script:stage }
   }
-  if ($said) { Say $script:stage }
   return [FmW]::IsWindow($script:h)
 }
 $script:stage = 'open'
@@ -180,9 +206,17 @@ while ($true) {
   $last = $n
   if (((Get-Date) - $t0).TotalSeconds -gt 1800) { Say 'nocopy'; exit }
 }
-# 6. Copy the answer: the JSON block's own Copy button first, then the answer's.
+# 6. The answer: first read straight from the page (Full Mark picks the JSON out of it); if that is not enough, Full
+#    Mark writes "go-copy" and the Copy buttons are tried (the JSON block's own first, then the answer's).
 Say 'copy'; $script:stage = 'copy'
-Start-Sleep -Milliseconds 1200
+Start-Sleep -Milliseconds 1500
+$txt = PageText
+if ($txt.Length -gt 20) {
+  [IO.File]::WriteAllText((Join-Path $Dir 'answer.txt'), $txt, (New-Object System.Text.UTF8Encoding($false)))
+  Say 'answer' (Join-Path $Dir 'answer.txt')
+  $go = Join-Path $Dir 'go-copy'
+  for ($i = 0; $i -lt 300 -and -not (Test-Path -LiteralPath $go); $i++) { Start-Sleep -Milliseconds 500 }
+}
 [void][FmW]::Front($script:h) # the page can only write to the clipboard while its window is in front
 Start-Sleep -Milliseconds 400
 $all = @(Buttons (Root) $copyRx)
@@ -210,7 +244,7 @@ function run({ ai, prompt, files, onStep }) {
   fs.writeFileSync(path.join(dir, 'prompt.txt'), prompt, 'utf8');
   fs.writeFileSync(path.join(dir, 'files.txt'), (files || []).join('\r\n'), 'utf8');
   const o = { hwnd: 0, ended: false, last: '' };
-  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', psFile(), '-Ai', ai, '-Dir', dir], { windowsHide: true });
+  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', psFile(), '-Ai', ai, '-Dir', dir, ...(process.env.TL_DRIVE_HOST ? ['-HostRx', process.env.TL_DRIVE_HOST] : [])], { windowsHide: true });
   let buf = '';
   p.stdout.setEncoding('utf8');
   p.stdout.on('data', d => {
@@ -237,4 +271,36 @@ function run({ ai, prompt, files, onStep }) {
   return o;
 }
 
-module.exports = { run, supported: process.platform === 'win32' };
+// The AI's JSON in the chat's text (as read from the page): the last object that parses, looks like an answer (topics,
+// plan, cards, videos or mock exams) and is not a piece of our own request (its format example is in there too).
+function balancedEnd(t, i) {
+  let d = 0, str = false, esc = false;
+  for (let k = i; k < t.length; k++) {
+    const ch = t[k];
+    if (str) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') str = false; continue; }
+    if (ch === '"') str = true; else if (ch === '{') d++; else if (ch === '}' && --d === 0) return k;
+  }
+  return -1;
+}
+function answerJson(text, prompt) {
+  const t = String(text || '').replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/[\u200b\u200c\u200d\ufeff]/g, '');
+  const flat = s => s.replace(/\s+/g, ''), ours = flat(String(prompt || ''));
+  let found = null, i = 0;
+  while ((i = t.indexOf('{', i)) >= 0) {
+    const e = balancedEnd(t, i);
+    if (e > i) {
+      const s = t.slice(i, e + 1);
+      try {
+        const o = JSON.parse(s);
+        if (o && typeof o === 'object' && !Array.isArray(o)) {
+          if (['topics', 'plan', 'cards', 'videos', 'sims'].some(k => o[k] && typeof o[k] === 'object') && !ours.includes(flat(s))) found = s;
+          i = e + 1; continue;
+        }
+      } catch { /* not JSON from here: try the next brace */ }
+    }
+    i++;
+  }
+  return found;
+}
+
+module.exports = { run, answerJson, supported: process.platform === 'win32' };

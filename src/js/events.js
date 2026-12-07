@@ -179,14 +179,14 @@ function aiAutoLine() {
   const w = AIWAIT; if (!w) return '';
   const n = aiName(w.ai);
   if (w.drive) return { files: 'Preparing your files…', open: `Opening ${aiWhereName(w)}…`, login: `Sign in to ${n} in ${aiWhereName(w)}: Full Mark carries on by itself.`, focus: `Click the ${n} window once: Full Mark is waiting to paste into it.`, tab: `Go back to the ${n} tab: Full Mark is waiting for it.`,
-    attach: 'Attaching your files…', write: 'Writing the request…', upload: 'Uploading and sending…', sent: `Sent. ${n} is answering: this can take a few minutes.`, copy: 'Copying the answer…', copied: 'Importing the answer…', import: 'Importing the answer…',
+    attach: 'Attaching your files…', write: 'Writing the request…', upload: 'Uploading and sending…', sent: `Sent. ${n} is answering: this can take a few minutes.`, copy: 'Reading the answer…', answer: 'Importing the answer…', copied: 'Importing the answer…', import: 'Importing the answer…',
     nocopy: `${n} has answered. If the plan does not update, press the Copy button under its answer.`, check: `${n} answered, but not with the study data. Look at its answer: if it shows the JSON block, press its Copy button.`,
     done: 'Done ✓ Your plan is updated.', closed: `The ${n} window was closed.`, error: 'Stopped: ' + (w.detail || 'something went wrong') }[w.step] || '';
   return { files: 'Preparing your files…', open: `Opening ${n}…`, login: `Sign in to ${n} in its window: the app carries on by itself.`, google: `Google does not allow signing in inside another app.`, attach: 'Attaching your files…', write: 'Writing the request…', upload: 'Uploading and sending…',
     sent: `Sent. ${n} is answering: this can take a few minutes.`, import: 'Importing the answer…', done: 'Done ✓ Your plan is updated.', closed: `The ${n} window was closed.`, error: 'Stopped: ' + (w.detail || 'something went wrong') }[w.step] || '';
 }
 const aiWhereName = w => w.drive === 'app' ? `your ${aiName(w.ai)} app` : `${aiName(w.ai)} in your browser`;
-const AI_DSTEP = { login: 'open', focus: 'attach', tab: 'attach', copy: 'import', copied: 'import', nocopy: 'import', check: 'import' };
+const AI_DSTEP = { login: 'open', copy: 'import', answer: 'import', copied: 'import', nocopy: 'import', check: 'import' };
 function aiAuto() {
   const w = AIWAIT; if (!w || w.via !== 'auto') return;
   if (w.drive) return aiDrive();
@@ -204,11 +204,11 @@ function aiAuto() {
 }
 // The student's own app or browser, driven by Full Mark (aidrive.js).
 function aiDrive() {
-  const w = AIWAIT, n = esc(aiName(w.ai)), order = AI_STEPS.map(x => x[0]), st = AI_DSTEP[w.step] || w.step;
+  const w = AIWAIT, n = esc(aiName(w.ai)), order = AI_STEPS.map(x => x[0]), alert = ['tab', 'focus'].includes(w.step), st = alert ? AI_DSTEP[w.last] || w.last || 'attach' : AI_DSTEP[w.step] || w.step; // an alert keeps the step reached
   const cur = w.step === 'done' ? order.length : order.indexOf(st), bad = ['closed', 'error'].includes(w.step), hint = ['nocopy', 'check'].includes(w.step);
   modal(`<div class="ai-auto"><h2>Asking ${n} for you</h2>
     <p class="small muted">${w.n ? `${plural(w.n, 'file')} went into ${plural(w.att, 'attachment')} (all PDFs in one PDF, all images in one PDF, all text files in one file).` : 'No new files: only your note is sent.'} Full Mark works in ${esc(aiWhereName(w))}, where you are signed in. <b>Please don’t type or click in it</b> until the request is sent; then you can keep studying.</p>
-    <ol class="ai-run">${AI_STEPS.map(([k, t], i) => `<li class="${i < cur || w.step === 'done' ? 'ok' : i === cur && !bad && !hint ? 'now' : ''}">${esc((k === 'open' ? 'Open ' + aiWhereName(w) : t).replace('{n}', aiName(w.ai)))}</li>`).join('')}</ol>
+    <ol class="ai-run">${AI_STEPS.map(([k, t], i) => `<li class="${i < cur || w.step === 'done' ? 'ok' : i === cur && !bad && !hint && !alert ? 'now' : ''}">${esc((k === 'open' ? 'Open ' + aiWhereName(w) : t).replace('{n}', aiName(w.ai)))}</li>`).join('')}</ol>
     ${w.step === 'login' ? `<div class="ai-note">🔑 <b>Sign in to ${n}</b> in ${esc(aiWhereName(w))} (as you always do, Google accounts included). Then Full Mark attaches the files and sends the request by itself.</div>` : ''}
     ${w.step === 'focus' ? `<div class="ai-note">👆 <b>Click the ${n} window once</b>: Windows only lets Full Mark paste into it when it is in front.</div>` : ''}
     ${w.step === 'tab' ? `<div class="ai-note">👆 <b>Go back to the ${n} tab</b> in that window: Full Mark carries on as soon as it is in front again.</div>` : ''}
@@ -221,7 +221,7 @@ const aiAutoOpen = () => !$('#modal').classList.contains('hidden') && !!$('.ai-a
 window.api.on('ai:progress', p => {
   if (!AIWAIT || AIWAIT.name !== p.name) return;
   if (AIWAIT.step === 'done') return;
-  AIWAIT.step = p.step; AIWAIT.detail = p.detail || '';
+  AIWAIT.step = p.step; AIWAIT.detail = p.detail || ''; if (!['tab', 'focus'].includes(p.step)) AIWAIT.last = p.step;
   if (p.step === 'copied') { aiWatch.last = ''; aiWatch(); setTimeout(() => { if (AIWAIT && AIWAIT.name === p.name && AIWAIT.step === 'copied') { AIWAIT.step = 'check'; if (aiAutoOpen()) aiAuto(); } }, 6000); }
   if (AIWAIT.drive && ['login', 'focus', 'tab', 'closed', 'error'].includes(p.step) && !aiAutoOpen()) aiAuto();
   if (aiAutoOpen()) aiAuto(); else if (p.step === 'login' || p.step === 'google') { aiAuto(); } else { const l = $('#ai-listen-card'); if (l) l.innerHTML = aiListenHtml(); }
