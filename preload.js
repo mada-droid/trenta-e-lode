@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('api', {
   prefs: p => ipcRenderer.send('prefs', p),
   status: s => ipcRenderer.send('status', s),
   geoSearch: q => inv('geo:search', q),
+  geoHere: () => inv('geo:here'),
+  geoSettings: () => inv('geo:settings'),
   prayerSet: loc => inv('prayer:set', loc),
   contentDownload: what => inv('content:download', what),
   bgStatus: files => inv('bg:status', files),

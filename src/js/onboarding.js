@@ -3,8 +3,9 @@
 
 // ─── Setup wizard ────────────────────────────────────────────────────────
 const ONB = { step: 0, geo: [], pick: null, dl: '' };
-function onbOpen(step = 0) { ONB.step = step; $('#onb').classList.remove('hidden'); onbRender(); }
-function onbClose() { $('#onb').classList.add('hidden'); }
+// While the wizard is open its dialogs (Edit subject…) show above it (body.onb); closing it closes them too.
+function onbOpen(step = 0) { ONB.step = step; $('#onb').classList.remove('hidden'); document.body.classList.add('onb'); onbRender(); }
+function onbClose() { $('#onb').classList.add('hidden'); document.body.classList.remove('onb'); closeModal(); }
 function onbRender() {
   const s = S.settings, steps = ['Welcome', 'Subjects', 'Prayer times', 'Ready'];
   const dots = `<div class="onb-steps">${steps.map((t, i) => `<span class="${i === ONB.step ? 'on' : i < ONB.step ? 'done' : ''}"><i>${i < ONB.step ? '✓' : i + 1}</i>${t}</span>`).join('')}</div>`;
@@ -29,9 +30,10 @@ function onbRender() {
     <h2>Prayer times and Islamic reminders</h2><p class="muted">Prayer times for your city (computed offline), the Hijri calendar, Ramaḍān and ʿĪd styling, and gentle adhkar / Qur’an reminders while you study.</p>
     <div class="seg big"><button class="${islamicOn() ? 'on' : ''}" data-a="onb-islamic" data-v="1">Yes, turn them on</button><button class="${!islamicOn() ? 'on' : ''}" data-a="onb-islamic" data-v="0">No thanks</button></div>
     ${islamicOn() ? `<form class="row" data-form="onb-geo" style="margin-top:14px"><input type="text" name="q" placeholder="Search your city…" style="flex:1" required><button class="btn sm pri">Search</button></form>
+      ${geoHereRow()}
       <div class="onb-geo">${ONB.geo.map((g, i) => `<button class="geo-row ${ONB.pick === g ? 'on' : ''}" data-a="onb-geo-pick" data-i="${i}">📍 <b>${esc(g.name)}</b> <span class="muted">${esc(g.region)}</span></button>`).join('')}</div>
       ${s.location ? `<div class="small" style="margin-top:8px">✓ <b>${esc(s.location.name)}</b> · ${esc(METHODS[s.location.method] || s.location.method)} (you can change the method in Prayers)</div>` : ''}
-      <div class="row" style="margin-top:14px"><button class="btn sm" data-a="content-dl">Download adhkar, duʿāʾ & Qur’an passages (≈ 10 MB)</button><span id="dl-prog" class="small muted">${esc(ONB.dl)}</span></div>` : ''}`;
+      <div class="row" style="margin-top:14px">${CONTENT_RUN ? '<span class="spin"></span>' : OFFL.adhkar.length ? '' : '<button class="btn sm" data-a="content-dl">Download adhkar, duʿāʾ & Qur’an passages (≈ 10 MB)</button>'}<span id="dl-prog" class="small muted">${esc(ONB.dl || (OFFL.adhkar.length ? '✓ Adhkar, duʿāʾ and Qur’an passages are saved' : ''))}</span></div>` : ''}`;
   if (ONB.step === 3) body = `
     <h2>You are ready${s.name ? ', ' + esc(s.name) : ''}!</h2>
     <ol class="onb-how"><li><b>Materials</b>: upload your files, one folder per topic.</li><li>Press <b>Reload</b>: the app builds your plan, tasks and calendar until the exam.</li><li>Optional: <b>Ask an AI</b> (Claude, ChatGPT or Gemini) for topics, YouTube videos and flashcards.</li><li>Study with the <b>Pomodoro</b>, tick tasks off, and see them in <b>Completed</b>.</li></ol>
@@ -42,12 +44,41 @@ function onbRender() {
 }
 async function onbAction(a, d, el) {
   const nm = $('#onb-name'); if (nm) S.settings.name = nm.value.trim(); // keep the typed name when the theme re-renders the step
-  if (a === 'onb-next') { if (ONB.step === 0) { S.settings.name = ($('#onb-name')?.value || '').trim(); save(); } ONB.step++; onbRender(); }
+  if (a === 'onb-next') { if (ONB.step === 0) { S.settings.name = ($('#onb-name')?.value || '').trim(); save(); } ONB.step++; onbRender(); if (ONB.step === 2) contentAuto(); }
   if (a === 'onb-back') { ONB.step--; onbRender(); }
   if (a === 'onb-theme') { S.settings.theme = d.t; document.body.classList.toggle('light', d.t === 'light'); save(); sendPrefs(); onbRender(); }
-  if (a === 'onb-islamic') { S.settings.islamic = d.v === '1'; save(); sendPrefs(); onbRender(); }
+  if (a === 'onb-islamic') { S.settings.islamic = d.v === '1'; save(); sendPrefs(); onbRender(); contentAuto(); }
+  if (a === 'onb-geo-here') return geoHere(el);
   if (a === 'onb-geo-pick') { const g = ONB.geo[+d.i]; ONB.pick = g; await setLocation(g); onbRender(); }
   if (a === 'onb-finish') { S.onboarded = true; save(); onbClose(); topbar(); go('today'); if (d.tour) setTimeout(() => tourStart(), 300); }
+}
+// Adhkar, duʿāʾ and Qur’an passages (about 10 MB): downloaded by themselves in the background as soon as the Islamic part
+// is on (in the wizard, in Settings, or at start-up if they are still missing). The button stays for downloading again.
+let CONTENT_RUN = null;
+// "Use my current location" (Prayers, Settings and the wizard): Windows location services, then the prayer times at once.
+let GEO_MSG = '';
+async function geoHere(el) {
+  if (el) el.disabled = true; GEO_MSG = 'Finding where you are…'; const m = $('#geo-msg'); if (m) m.textContent = GEO_MSG;
+  const g = await window.api.geoHere().catch(() => ({ error: 'unknown' }));
+  GEO_MSG = g.error === 'denied' ? 'Windows location is turned off for apps. Turn on “Location” and “Let desktop apps access your location” in Windows Settings, or search your city.'
+    : g.error ? 'Your location could not be found right now: search your city instead.' : '';
+  if (!g.error) { await setLocation(g); sub.geo = []; sub.geoPick = null; ONB.geo = []; ONB.pick = null; topbar(); }
+  if (!$('#onb').classList.contains('hidden')) onbRender(); else render();
+}
+const geoHereRow = () => `<div class="row wrap"><button type="button" class="btn sm" data-a="${$('#onb') && !$('#onb').classList.contains('hidden') ? 'onb-geo-here' : 'geo-here'}">📍 Use my current location</button><span class="small muted" id="geo-msg">${esc(GEO_MSG)}</span>${/Windows Settings/.test(GEO_MSG) ? '<button type="button" class="btn sm ghost" data-a="geo-settings">Open Windows location settings</button>' : ''}</div>`;
+function contentAuto(force) {
+  if (CONTENT_RUN || !islamicOn() || (!force && OFFL.adhkar.length && OFFL.verses.length)) return CONTENT_RUN;
+  ONB.dl = 'Downloading adhkar, duʿāʾ and Qur’an passages…'; const pr = $('#dl-prog'); if (pr) pr.textContent = ONB.dl;
+  CONTENT_RUN = window.api.contentDownload(['verses', 'adhkar', 'duas']).then(async r => {
+    OFFL = { ...OFFL, ...(await window.api.offline()) };
+    ONB.dl = r.error ? 'Stopped: ' + r.error : `✓ ${r.adhkar || 0} adhkar, ${r.duas || 0} duʿāʾ and ${r.verses || 0} Qur’an passages saved`;
+    return r;
+  }).catch(e => { ONB.dl = 'Stopped: ' + (e.message || e); return { error: ONB.dl }; }).finally(() => {
+    CONTENT_RUN = null;
+    if (!$('#onb').classList.contains('hidden')) onbRender(); else if (['prayers', 'settings'].includes(view)) render();
+  });
+  if (!$('#onb').classList.contains('hidden')) onbRender(); else if (['prayers', 'settings'].includes(view)) render();
+  return CONTENT_RUN;
 }
 async function setLocation(g, method, madhab) {
   const loc = { name: g.name, region: g.region, lat: g.lat, lon: g.lon, tz: g.tz, cc: g.cc, method: method || g.method, madhab: madhab || g.madhab };
@@ -65,7 +96,7 @@ const TOUR = [
   { view: 'today', sel: '[data-nav=today]', title: 'Today', text: 'Your dashboard: today’s tasks, the countdown to the exam, your readiness, the week and the next prayer.' },
   { view: 'materials', sel: '#dz', title: '1 · Upload your files', text: 'Write a topic (it becomes a folder), then drop lecture notes, slides or exercises here. Repeat for every topic.' },
   { view: 'materials', sel: '.reload-card', title: '2 · Build the plan', text: 'Press Reload: every file becomes a study or practice task, every topic gets a review, and everything is spread until your exam date.' },
-  { view: 'materials', sel: '.ai-card', title: '3 · Ask an AI (optional)', text: 'Claude, ChatGPT or Gemini can read your files and add real topics, objectives, YouTube lectures and flashcards. Paste their answer back here.' },
+  { view: 'materials', sel: '.ai-card', title: '3 · Ask an AI (optional)', text: 'Claude, ChatGPT or Gemini can read your files and add real topics, objectives, YouTube lectures and flashcards. Pick your own app or your browser: Full Mark does the rest by itself.' },
   { view: 'plan', sel: '.weeks', title: 'Study plan', text: 'The calendar of your plan. Click a day to see its tasks; late tasks can be moved to the lightest day with ⇥.' },
   { view: 'pomodoro', sel: '.pomo', title: 'Pomodoro', text: 'Focus for 25 minutes, then a break. Link a task so the time is counted on its subject and topic.' },
   { view: 'pomodoro', sel: '.zen-card', title: 'Full-screen focus', text: 'Choose an animated scene and go full screen. With a YouTube lofi radio selected, the live stream itself becomes the background.' },
@@ -76,7 +107,7 @@ const TOUR = [
   { sel: '[data-a=tour]', title: 'That’s it!', text: 'Replay this tour any time from here. Good luck with your exams!' },
 ];
 let TI = 0;
-function tourStart() { TI = 0; tourShow(); }
+function tourStart() { closeModal(); TI = 0; tourShow(); }
 function tourEnd() { $('#tour').classList.add('hidden'); S.toured = true; save(); }
 function tourShow() {
   while (TI < TOUR.length && TOUR[TI].if && !TOUR[TI].if()) TI++;
@@ -88,12 +119,20 @@ function tourShow() {
     t.classList.remove('hidden');
     if (el) el.scrollIntoView({ block: 'center', behavior: 'instant' });
     const r = el ? el.getBoundingClientRect() : { left: innerWidth / 2 - 100, top: innerHeight / 2 - 40, width: 200, height: 80 };
-    const m = 8, hole = t.querySelector('.hole'), bub = t.querySelector('.bubble');
-    Object.assign(hole.style, { left: r.left - m + 'px', top: r.top - m + 'px', width: r.width + 2 * m + 'px', height: r.height + 2 * m + 'px' });
+    const m = el ? 8 : 0, hole = t.querySelector('.hole'), bub = t.querySelector('.bubble');
+    if (!el) Object.assign(r, { left: innerWidth / 2, top: innerHeight / 2 - 90, width: 0, height: 0 }); // not on screen (e.g. no subject yet): all blurred
+    hole.style.display = el ? '' : 'none';
+    const L = Math.max(0, r.left - m), T = Math.max(0, r.top - m), R = Math.min(innerWidth, r.left + r.width + m), B = Math.min(innerHeight, r.top + r.height + m);
+    Object.assign(hole.style, { left: L + 'px', top: T + 'px', width: R - L + 'px', height: B - T + 'px' });
+    const sh = t.querySelectorAll('.shade');
+    Object.assign(sh[0].style, { left: 0, top: 0, width: '100vw', height: T + 'px' });
+    Object.assign(sh[1].style, { left: 0, top: B + 'px', width: '100vw', height: Math.max(0, innerHeight - B) + 'px' });
+    Object.assign(sh[2].style, { left: 0, top: T + 'px', width: L + 'px', height: B - T + 'px' });
+    Object.assign(sh[3].style, { left: R + 'px', top: T + 'px', width: Math.max(0, innerWidth - R) + 'px', height: B - T + 'px' });
     bub.innerHTML = `<small>${TI + 1} / ${TOUR.length}</small><h3>${esc(st.title)}</h3><p>${esc(st.text)}</p>
       <div class="row">${TI ? '<button class="btn sm ghost" data-a="tour-prev">Back</button>' : ''}<span class="sp"></span><button class="btn sm ghost" data-a="tour-end">Skip</button><button class="btn sm pri" data-a="tour-next">${TI === TOUR.length - 1 ? 'Finish' : 'Next'}</button></div>`;
     const bw = 340, bh = bub.offsetHeight || 170;
-    let x = r.left + r.width + 18, y = r.top;
+    let x = el ? r.left + r.width + 18 : (innerWidth - bw) / 2, y = r.top;
     if (x + bw > innerWidth - 12) x = r.left - bw - 18;
     if (x < 12) { x = Math.min(Math.max(12, r.left), innerWidth - bw - 12); y = r.top + r.height + 18; if (y + bh > innerHeight - 12) y = r.top - bh - 18; }
     y = Math.min(Math.max(12, y), innerHeight - bh - 12);

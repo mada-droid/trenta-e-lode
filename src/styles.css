@@ -470,7 +470,9 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; backgrou
 /* Guided tour */
 #tour { position: fixed; inset: 0; z-index: 95; }
 #tour.hidden { display: none; }
-#tour .hole { position: fixed; border-radius: 16px; box-shadow: 0 0 0 9999px rgba(8,6,14,.62); border: 2px solid var(--accent); transition: all .25s ease; pointer-events: none; }
+#tour .shade { position: fixed; background: rgba(8,6,14,.55); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+#tour .hole { position: fixed; border-radius: 12px; border: 2px solid var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent), 0 0 30px color-mix(in srgb, var(--accent) 35%, transparent); pointer-events: none; }
+body.onb #modal { z-index: 92; } /* the wizard's own dialogs (Edit subject…) above the wizard */
 #tour .bubble { position: fixed; width: 340px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; box-shadow: var(--shadow); transition: left .25s ease, top .25s ease; }
 #tour .bubble small { color: var(--muted); font-size: 11px; letter-spacing: .1em; }
 #tour .bubble h3 { margin: 4px 0 6px; font-size: 17px; }

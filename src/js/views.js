@@ -17,6 +17,7 @@ function viewTabs() {
   return `<div class="vtabs">${VIEW_TABS[g].map(([id, t]) => `<button class="${view === id ? 'on' : ''}" data-go="${id}" data-nav="${id}">${ic(id, 16)} ${t}${n[id] ? ` <span class="badge acc">${n[id]}</span>` : ''}</button>`).join('')}</div>`;
 }
 let view = 'today', sub = {};
+const DRAFT = {}; // what is being typed in a few boxes (the notes for the AI), kept when switching pages
 function go(v, extra = {}) { view = v; sub = extra; closeDrops(); render(); $('#view').scrollTop = 0; }
 let sub_menu = false;
 function menu() {
@@ -609,6 +610,7 @@ function locationCard(title = 'Your location') {
   return `<div class="card grid loc-card"><h2 style="margin:0">${title}</h2>
     ${L ? `<div class="small">📍 <b>${esc(L.name)}</b>${L.region ? ', ' + esc(L.region) : ''} · ${esc(METHODS[L.method] || L.method)} · ʿAsr ${L.madhab === 'Hanafi' ? 'Hanafi' : 'standard (Shafiʿi, Maliki, Hanbali)'}</div>` : '<div class="small muted">Prayer times are calculated on your computer for your city, for three years ahead, so they also work offline.</div>'}
     <form class="row" data-form="geo"><input type="text" name="q" placeholder="Search your city… e.g. London, Cairo, Jakarta" value="${esc(sub.geoQ || '')}" style="flex:1" required><button class="btn sm pri">Search</button></form>
+    ${geoHereRow()}
     <div id="geo-res">${(sub.geo || []).map((g, i) => `<button class="geo-row" data-a="geo-pick" data-i="${i}">📍 <b>${esc(g.name)}</b> <span class="muted">${esc(g.region)}</span></button>`).join('')}</div>
     ${sub.geoPick ? `<div class="grid g2"><label class="f">Calculation method<select name="method" id="geo-method">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}" ${sub.geoPick.method === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <label class="f">ʿAsr time<select id="geo-madhab"><option value="Shafi" ${sub.geoPick.madhab !== 'Hanafi' ? 'selected' : ''}>Standard (Shafiʿi, Maliki, Hanbali)</option><option value="Hanafi" ${sub.geoPick.madhab === 'Hanafi' ? 'selected' : ''}>Hanafi</option></select></label></div>
@@ -644,7 +646,7 @@ function contentCard() {
   const n = OFFL.adhkar.length, v = OFFL.verses.length;
   return `<div class="card grid"><h2 style="margin:0">Adhkar and Qur’an passages</h2>
     <div class="small muted">${n || v ? `${n} adhkar and duʿāʾ and ${v} short Qur’an passages saved in your data folder.` : 'Not downloaded yet.'} The adhkar come from <a href="#" data-a="ext" data-u="https://www.duasrevival.com/">duasrevival.com</a>; the Qur’an passages (Uthmani text and Saheeh International translation) from <a href="#" data-a="ext" data-u="https://quran.com/">quran.com</a>. They are downloaded once to your computer.</div>
-    <div class="row"><button class="btn sm ${n || v ? '' : 'pri'}" data-a="content-dl">${n || v ? 'Download again' : 'Download now'} (about 10 MB)</button><span id="dl-prog" class="small muted"></span></div></div>`;
+    <div class="row">${CONTENT_RUN ? '<span class="spin"></span>' : `<button class="btn sm ${n || v ? '' : 'pri'}" data-a="content-dl">${n || v ? 'Download again' : 'Download now'} (about 10 MB)</button>`}<span id="dl-prog" class="small muted">${CONTENT_RUN ? esc(ONB.dl) : ''}</span></div></div>`;
 }
 // The reminders (prayers, adhkar, duʿāʾ, verses, holidays): the same card on the Prayers page and in Settings.
 // Every button is type="button" so it never submits a form around it.
@@ -717,12 +719,8 @@ const AIS = [['claude-code', 'Claude Code', 'Works in your data folder: reads th
 let HAS_CLAUDE = null;
 // What "Ask" does for ChatGPT, Claude or Gemini (see aiAsk in events.js): the student's own app, or the browser.
 function aiViaLine(ai) {
-  const n = esc((AIS.find(x => x[0] === ai) || AIS[2])[1]), set = (S.settings.aiVia || {})[ai];
-  if (AI_FOUND === null && !aiViaLine.asked) { aiViaLine.asked = true; aiAppsKnown().then(() => { if (view === 'materials') render(); }); }
-  const has = !!(AI_FOUND && AI_FOUND[ai]), via = set === 'web' || set === 'app' ? set : has ? 'app' : 'web';
-  const where = via === 'app' ? `your ${n} app${has ? '' : ' (if it is installed)'}` : `your browser (${esc(AI_WEB[ai] || '')})`;
-  const other = via === 'app' ? `<a href="#" data-a="ai-via" data-k="${ai}" data-via="web">use the browser instead</a>` : has || set === 'web' ? `<a href="#" data-a="ai-via" data-k="${ai}" data-via="app">use the ${n} app instead</a>` : '';
-  return `Opens ${where}, where you are already signed in${other ? ' · ' + other : ''}. Full Mark combines your files, copies the instructions and imports the answer as soon as you copy it.`;
+  const n = esc((AIS.find(x => x[0] === ai) || AIS[2])[1]);
+  return `You choose: your ${n} app or your browser, where you are already signed in. Then Full Mark attaches your files, sends the request and imports the answer by itself.`;
 }
 V.materials = () => {
   if (!hasSubjects()) return `<h1>Materials</h1><p class="sub">Your files, one folder per topic, for every subject.</p>` + welcomeCard();
@@ -757,7 +755,7 @@ V.materials = () => {
       <div class="card ai-card"><div class="row"><span class="spark">${ic('spark', 22)}</span><h2 style="margin:0">3 · Ask an AI (optional)</h2></div>
         <p class="small muted">${fresh.length ? `An AI can read ${fresh.length === all.length ? 'your' : 'the ' + plural(fresh.length, 'new')} ${fresh.length === 1 ? 'file' : 'files'}` : all.length ? `All ${plural(all.length, 'file')} have been processed by an AI already ✓. You can still ask with a note` : 'Upload files first, or ask with a note'} and write real topics, objectives, YouTube videos (in ${esc(S.settings.videoLang)}), flashcards and a smarter calendar.</p>
         <div class="ai-pick">${AIS.filter(([k]) => k !== 'claude-code' || HAS_CLAUDE).map(([k, l, d]) => `<button class="${ai === k ? 'on' : ''}" data-a="ai-pick" data-k="${k}"><b>${l}</b><small>${d}</small></button>`).join('')}</div>
-        <form data-form="ai" class="grid"><textarea name="note" placeholder="Notes for the AI (optional): e.g. “the exam is on 18 June”, “focus on exercises”…"></textarea>
+        <form data-form="ai" class="grid"><textarea name="note" data-draft="ai" placeholder="Notes for the AI (optional): e.g. “the exam is on 18 June”, “focus on exercises”…">${esc(DRAFT.ai || '')}</textarea>
           <div class="row"><button class="btn cta">${ic('spark', 15)} Ask ${esc((AIS.find(x => x[0] === ai) || AIS[2])[1])}</button><span class="small muted">${ai === 'claude-code' ? 'Opens Claude Code in your data folder.' : aiViaLine(ai)}</span></div>
           ${AIWAIT && AIWAIT.subj === sel.id ? `<div class="ai-listen"><span id="ai-listen-card">${aiListenHtml()}</span> <a href="#" data-a="ai-steps">${AIWAIT.via === 'auto' ? 'show progress' : 'show the steps'}</a></div>` : ''}</form>
         ${ai !== 'claude-code' ? `<form data-form="ai-import" class="grid" style="margin-top:12px"><label class="f">4 · Paste the AI’s answer here<textarea name="json" placeholder="The JSON the AI wrote (with or without the \`\`\`json fences)"></textarea></label>
@@ -816,7 +814,8 @@ V.settings = () => {
       <div class="row small"><span class="muted" id="set-saved">Changes are saved automatically</span></div></form>
     <div class="card grid"><h2 style="margin:0">Islamic features</h2>
       <label class="row"><input type="checkbox" data-a="islamic" ${islamicOn() ? 'checked' : ''}> Prayer times, Hijri calendar, Ramaḍān and ʿĪd styling, adhkar and Qur’an reminders</label>
-      ${islamicOn() ? `<div class="small muted">${s.location ? `📍 ${esc(s.location.name)} · ${esc(METHODS[s.location.method] || s.location.method)}` : 'No location yet.'} <a href="#" data-go="prayers">Change in Prayers →</a></div>` : ''}</div>
+    </div>
+    ${islamicOn() ? locationCard('Your city (prayer times)') : ''}
     ${islamicOn() ? contentCard() : ''}
     ${islamicOn() && OFFL.prayer ? remindersCard(true) : ''}
     <div class="card grid"><h2 style="margin:0">Data folder</h2>

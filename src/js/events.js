@@ -125,14 +125,13 @@ function aiNewFiles(sel) {
   const sd = SDATA[sel.folder] || { files: {} }, proc = new Set(sd.data?.processed || []);
   return Object.entries(sd.files || {}).flatMap(([a, xs]) => xs.map(x => a + '/' + x.name)).filter(r => !proc.has(r));
 }
-// Every "Ask" goes through here: Claude Code works in the data folder; ChatGPT, Claude and Gemini open in the student's
-// own desktop app when it is installed, otherwise in their browser (or what they picked under the Ask button). Never in a
-// window inside Full Mark: Google refuses to sign in there ("This browser or app may not be secure").
+// Every "Ask" goes through here: Claude Code works in the data folder. For ChatGPT, Claude and Gemini the student first
+// picks their own desktop app or their browser (where they are already signed in: never a window inside Full Mark, where
+// Google refuses to sign in); then Full Mark does the rest by itself in that window (aidrive.js).
 async function aiAppsKnown() { if (AI_FOUND === null) AI_FOUND = await window.api.aiApps().catch(() => ({})); return AI_FOUND || {}; }
 async function aiAsk(sel, ai, note) {
   if (ai === 'claude-code') return askAi(sel, ai, note, 'cli');
-  const set = (S.settings.aiVia || {})[ai];
-  return askAi(sel, ai, note, set === 'web' || set === 'app' ? set : (await aiAppsKnown())[ai] ? 'app' : 'web');
+  return aiWhere(sel, ai, note);
 }
 async function aiWhere(sel, ai, note) {
   sub.aiPending = { sel: sel.id, ai, note };
@@ -140,7 +139,7 @@ async function aiWhere(sel, ai, note) {
   const draw = () => {
     const found = AI_FOUND && AI_FOUND[ai];
     modal(`<h2>Where do you use ${n}?</h2>
-      <p class="small muted">If the ${n} app is installed on this computer you can use it: you are already signed in there. Otherwise ${n} opens in your browser.</p>
+      <p class="small muted">Pick where you are signed in to ${n}. Full Mark then opens it, attaches your files, sends the request and imports the answer by itself.</p>
       <div class="ai-where">
         <button data-a="ai-go" data-via="app" class="${found ? 'found' : ''}"><span class="big">🖥️</span><b>The ${n} app</b><small>${AI_FOUND === null ? 'Looking for it on this computer…' : found ? 'Installed on this computer ✓' : 'Not found here. If it does not open, your browser is used instead.'}</small></button>
         <button data-a="ai-go" data-via="web"><span class="big">🌐</span><b>In the browser</b><small>${AI_WEB[ai] || ''} in your usual browser, where you may already be signed in</small></button>
@@ -152,8 +151,9 @@ async function aiWhere(sel, ai, note) {
   if (AI_FOUND === null) { AI_FOUND = await window.api.aiApps().catch(() => ({})); if (sub.aiPending && $('.ai-where')) draw(); }
 }
 async function askAi(sel, ai, note, via) {
+  for (const k in DRAFT) if (String(DRAFT[k]).trim() === String(note || '').trim()) delete DRAFT[k]; // sent: the box starts empty again
   const files = aiNewFiles(sel);
-  const r = await window.api.aiRequest({ ai, via, subject: sel.name, folder: sel.folder, files, note, exam: sel.exam, dailyGoal: S.settings.dailyGoal, focus: S.settings.focus, lang: S.settings.videoLang, busy: busyDays(sel.id), about: subjAbout(sel) });
+  const r = await window.api.aiRequest({ ai, via, drive: via === 'app' || via === 'web', subject: sel.name, folder: sel.folder, files, note, exam: sel.exam, dailyGoal: S.settings.dailyGoal, focus: S.settings.focus, lang: S.settings.videoLang, busy: busyDays(sel.id), about: subjAbout(sel) });
   for (const x of files) S.files[sel.id + '|' + x] = { req: r.name, at: Date.now() };
   S.requests.push({ id: uid(), subj: sel.id, ai, via: r.via, at: Date.now(), name: r.name, files, note: note || '', v: 2 });
   save();
@@ -163,8 +163,12 @@ async function askAi(sel, ai, note, via) {
     render(); return aiAuto();
   }
   if (via === 'app' && r.via !== 'app') toast(`The ${aiName(ai)} app was not found: it opened in your browser instead.`);
-  AIWAIT = { subj: sel.id, ai, via: r.via, prompt: r.prompt, folder: r.folder, name: r.name, n: r.attached.length, at: Date.now() };
   aiWatch.last = r.prompt;
+  if (r.drive) { // Full Mark works in the student's own app or browser (aidrive.js) and reports each step
+    AIWAIT = { subj: sel.id, ai, via: 'auto', drive: r.via, prompt: r.prompt, folder: r.folder, name: r.name, n: files.length, att: Math.max(0, r.attached.length - 1), note, at: Date.now(), step: 'files', detail: '' };
+    render(); return aiAuto();
+  }
+  AIWAIT = { subj: sel.id, ai, via: r.via, prompt: r.prompt, folder: r.folder, name: r.name, n: r.attached.length, at: Date.now() };
   render(); aiSteps();
 }
 const aiListenHtml = () => AIWAIT && AIWAIT.via === 'auto' ? `<span class="ai-dot"></span> ${esc(aiAutoLine())}` : '<span class="ai-dot"></span> Waiting for the AI’s answer: copy it and the plan updates by itself.';
@@ -174,11 +178,18 @@ const AI_STEPS = [['files', 'Combine your files by type'], ['open', 'Open {n}'],
 function aiAutoLine() {
   const w = AIWAIT; if (!w) return '';
   const n = aiName(w.ai);
+  if (w.drive) return { files: 'Preparing your files…', open: `Opening ${aiWhereName(w)}…`, login: `Sign in to ${n} in ${aiWhereName(w)}: Full Mark carries on by itself.`, focus: `Click the ${n} window once: Full Mark is waiting to paste into it.`, tab: `Go back to the ${n} tab: Full Mark is waiting for it.`,
+    attach: 'Attaching your files…', write: 'Writing the request…', upload: 'Uploading and sending…', sent: `Sent. ${n} is answering: this can take a few minutes.`, copy: 'Copying the answer…', copied: 'Importing the answer…', import: 'Importing the answer…',
+    nocopy: `${n} has answered. If the plan does not update, press the Copy button under its answer.`, check: `${n} answered, but not with the study data. Look at its answer: if it shows the JSON block, press its Copy button.`,
+    done: 'Done ✓ Your plan is updated.', closed: `The ${n} window was closed.`, error: 'Stopped: ' + (w.detail || 'something went wrong') }[w.step] || '';
   return { files: 'Preparing your files…', open: `Opening ${n}…`, login: `Sign in to ${n} in its window: the app carries on by itself.`, google: `Google does not allow signing in inside another app.`, attach: 'Attaching your files…', write: 'Writing the request…', upload: 'Uploading and sending…',
     sent: `Sent. ${n} is answering: this can take a few minutes.`, import: 'Importing the answer…', done: 'Done ✓ Your plan is updated.', closed: `The ${n} window was closed.`, error: 'Stopped: ' + (w.detail || 'something went wrong') }[w.step] || '';
 }
+const aiWhereName = w => w.drive === 'app' ? `your ${aiName(w.ai)} app` : `${aiName(w.ai)} in your browser`;
+const AI_DSTEP = { login: 'open', focus: 'attach', tab: 'attach', copy: 'import', copied: 'import', nocopy: 'import', check: 'import' };
 function aiAuto() {
   const w = AIWAIT; if (!w || w.via !== 'auto') return;
+  if (w.drive) return aiDrive();
   const n = esc(aiName(w.ai)), order = AI_STEPS.map(x => x[0]), cur = w.step === 'login' || w.step === 'google' ? order.indexOf('open') : w.step === 'done' ? order.length : order.indexOf(w.step);
   const bad = ['closed', 'error'].includes(w.step);
   modal(`<div class="ai-auto"><h2>Asking ${n} for you</h2>
@@ -191,10 +202,28 @@ function aiAuto() {
     <div class="row" style="margin-top:12px">${w.step !== 'done' && w.step !== 'closed' ? `<button class="btn sm" data-a="ai-show">Show the ${n} window</button>` : ''}${bad ? `<button class="btn sm pri" data-a="ai-retry">Try again</button>` : ''}
       ${w.step !== 'done' ? `<a href="#" class="small" data-a="ai-manual">Do it by hand instead</a>` : ''}<span class="sp"></span><button class="btn" data-a="ai-stop">${w.step === 'done' ? 'Close' : 'Hide'}</button></div></div>`);
 }
+// The student's own app or browser, driven by Full Mark (aidrive.js).
+function aiDrive() {
+  const w = AIWAIT, n = esc(aiName(w.ai)), order = AI_STEPS.map(x => x[0]), st = AI_DSTEP[w.step] || w.step;
+  const cur = w.step === 'done' ? order.length : order.indexOf(st), bad = ['closed', 'error'].includes(w.step), hint = ['nocopy', 'check'].includes(w.step);
+  modal(`<div class="ai-auto"><h2>Asking ${n} for you</h2>
+    <p class="small muted">${w.n ? `${plural(w.n, 'file')} went into ${plural(w.att, 'attachment')} (all PDFs in one PDF, all images in one PDF, all text files in one file).` : 'No new files: only your note is sent.'} Full Mark works in ${esc(aiWhereName(w))}, where you are signed in. <b>Please don’t type or click in it</b> until the request is sent; then you can keep studying.</p>
+    <ol class="ai-run">${AI_STEPS.map(([k, t], i) => `<li class="${i < cur || w.step === 'done' ? 'ok' : i === cur && !bad && !hint ? 'now' : ''}">${esc((k === 'open' ? 'Open ' + aiWhereName(w) : t).replace('{n}', aiName(w.ai)))}</li>`).join('')}</ol>
+    ${w.step === 'login' ? `<div class="ai-note">🔑 <b>Sign in to ${n}</b> in ${esc(aiWhereName(w))} (as you always do, Google accounts included). Then Full Mark attaches the files and sends the request by itself.</div>` : ''}
+    ${w.step === 'focus' ? `<div class="ai-note">👆 <b>Click the ${n} window once</b>: Windows only lets Full Mark paste into it when it is in front.</div>` : ''}
+    ${w.step === 'tab' ? `<div class="ai-note">👆 <b>Go back to the ${n} tab</b> in that window: Full Mark carries on as soon as it is in front again.</div>` : ''}
+    ${hint ? `<div class="ai-note">${esc(aiAutoLine())}<div class="ai-listen" style="margin-top:6px"><span class="ai-dot"></span> Listening: the answer is imported as soon as it is copied.</div></div>` : ''}
+    ${bad ? `<div class="ai-note bad">${esc(aiAutoLine())}</div>` : w.step === 'done' ? `<div class="ai-note ok">${esc(aiAutoLine())}</div>` : ['login', 'focus', 'tab'].includes(w.step) || hint ? '' : `<div class="ai-listen"><span class="ai-dot"></span> ${esc(aiAutoLine())}</div>`}
+    <div class="row" style="margin-top:12px">${w.step !== 'done' && w.step !== 'closed' ? `<button class="btn sm" data-a="ai-show">Show the ${n} window</button>` : ''}${bad ? `<button class="btn sm pri" data-a="ai-retry">Try again</button>` : ''}
+      ${w.step !== 'done' ? `<a href="#" class="small" data-a="ai-manual">Do it by hand instead</a>` : ''}<span class="sp"></span><button class="btn" data-a="ai-stop">${w.step === 'done' ? 'Close' : 'Hide'}</button></div></div>`);
+}
 const aiAutoOpen = () => !$('#modal').classList.contains('hidden') && !!$('.ai-auto');
 window.api.on('ai:progress', p => {
   if (!AIWAIT || AIWAIT.name !== p.name) return;
+  if (AIWAIT.step === 'done') return;
   AIWAIT.step = p.step; AIWAIT.detail = p.detail || '';
+  if (p.step === 'copied') { aiWatch.last = ''; aiWatch(); setTimeout(() => { if (AIWAIT && AIWAIT.name === p.name && AIWAIT.step === 'copied') { AIWAIT.step = 'check'; if (aiAutoOpen()) aiAuto(); } }, 6000); }
+  if (AIWAIT.drive && ['login', 'focus', 'tab', 'closed', 'error'].includes(p.step) && !aiAutoOpen()) aiAuto();
   if (aiAutoOpen()) aiAuto(); else if (p.step === 'login' || p.step === 'google') { aiAuto(); } else { const l = $('#ai-listen-card'); if (l) l.innerHTML = aiListenHtml(); }
   if (p.step === 'error') window.api.notify('Full Mark', aiAutoLine());
 });
@@ -228,7 +257,7 @@ function aiSteps() {
 // While a request is open, the clipboard is checked every 1.5 s: an AI answer (JSON with topics, plan, cards or
 // videos, not our own prompt) is imported straight away.
 async function aiWatch() {
-  if (!AIWAIT || AIWAIT.via === 'auto' || aiWatch.busy) return;
+  if (!AIWAIT || (AIWAIT.via === 'auto' && !AIWAIT.drive) || AIWAIT.step === 'done' || aiWatch.busy) return;
   if (Date.now() - AIWAIT.at > 4 * 3600e3) { AIWAIT = null; return; }
   aiWatch.busy = true;
   try {
@@ -240,7 +269,8 @@ async function aiWatch() {
     const el = $('#ai-listen'); if (el) el.innerHTML = '✓ Answer found: importing…';
     const sel = subjDef(AIWAIT.subj);
     if (await importAi(sel, t)) {
-      AIWAIT = null;
+      if (AIWAIT?.drive) { window.api.aiPilotStop(AIWAIT.name); AIWAIT.step = 'done'; if (aiAutoOpen()) aiAuto(); else AIWAIT = null; render(); }
+      else AIWAIT = null;
       if (!$('#modal').classList.contains('hidden') && $('.ai-steps')) closeModal();
       window.api.notify('Full Mark', `${sel.name}: the AI’s answer was imported and your plan is updated.`);
     }
@@ -450,16 +480,12 @@ document.addEventListener('click', async e => {
     }
     case 'dhikr-open': { const x = OFFL.adhkar.find(y => y.id === d.id); modal(`<h2>${esc(x.title)}</h2><div class="dhikr-img"><img src="${OFFL.hubUrl}/Offline/${x.img}" alt=""></div>${x.translit ? `<p class="small"><b>Pronunciation:</b> ${esc(x.translit)}</p>` : ''}${x.meaning ? `<p class="small"><b>Meaning:</b> ${esc(x.meaning)}</p>` : ''}${x.virtue ? `<p class="small muted"><b>Virtue:</b> ${esc(x.virtue)}</p>` : ''}<p class="small faint">${esc(x.ref || '')} · duasrevival.com</p><div class="row"><button class="btn pri" data-a="modal-close">Close</button></div>`); break; }
     case 'geo-pick': sub.geoPick = sub.geo[+d.i]; render(); break;
+    case 'geo-here': geoHere(el); break;
+    case 'geo-settings': window.api.geoSettings(); break;
     case 'geo-save': { const g = sub.geoPick; await setLocation(g, $('#geo-method').value, $('#geo-madhab').value); sub.geo = []; sub.geoPick = null; topbar(); render(); break; }
-    case 'islamic': S.settings.islamic = el.checked; save(); sendPrefs(); applyHoliday(); topbar(); render(); break;
-    case 'islamic-on': S.settings.islamic = true; save(); sendPrefs(); topbar(); render(); break;
-    case 'content-dl': {
-      el.disabled = true; const pr = () => $('#dl-prog'); if (pr()) pr().textContent = 'Starting…';
-      const r = await window.api.contentDownload(['verses', 'adhkar', 'duas']);
-      OFFL = { ...OFFL, ...(await window.api.offline()) };
-      ONB.dl = r.error ? 'Stopped: ' + r.error : `✓ ${r.adhkar || 0} adhkar, ${r.duas || 0} duʿāʾ and ${r.verses || 0} Qur’an passages saved`;
-      toast(ONB.dl); if (!$('#onb').classList.contains('hidden')) onbRender(); else render(); break;
-    }
+    case 'islamic': S.settings.islamic = el.checked; save(); sendPrefs(); applyHoliday(); topbar(); render(); contentAuto(); break;
+    case 'islamic-on': S.settings.islamic = true; save(); sendPrefs(); topbar(); render(); contentAuto(); break;
+    case 'content-dl': { el.disabled = true; const r = await contentAuto(true); if (r) toast(ONB.dl); break; }
     // materials
     case 'ms': sub.ms = d.id; sub.picked = []; render(); break;
     case 'pick': { const p = await window.api.pickFiles(); if (p.length) { sub.picked = [...(sub.picked || []), ...p]; sub.arg = document.querySelector('[name=arg]').value; render(); } break; }
@@ -476,12 +502,15 @@ document.addEventListener('click', async e => {
     case 'ai-steps': e.preventDefault(); if (AIWAIT && AIWAIT.via === 'auto') aiAuto(); else aiSteps(); break;
     case 'ai-show': if (AIWAIT?.name && !(await window.api.aiPilotShow(AIWAIT.name))) toast('That window is closed: press Try again.'); break;
     case 'ai-retry': if (AIWAIT) { const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = null; closeModal(); await aiAsk(subjDef(w.subj), w.ai, w.note || ''); } break;
-    case 'ai-manual': e.preventDefault(); if (AIWAIT) { const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = null; closeModal(); aiWhere(subjDef(w.subj), w.ai, w.note || ''); } break;
+    case 'ai-manual': e.preventDefault(); if (AIWAIT?.drive) { // same request, by hand: the files folder opens and the instructions are copied
+      const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = { subj: w.subj, ai: w.ai, via: w.drive, prompt: w.prompt, folder: w.folder, name: w.name, n: w.att + 1, at: Date.now() };
+      aiWatch.last = w.prompt; await window.api.aiCopy(w.prompt); window.api.aiFolder(w.folder); aiSteps(); break;
+    } else if (AIWAIT) { const w = AIWAIT; window.api.aiPilotStop(w.name); AIWAIT = null; closeModal(); aiWhere(subjDef(w.subj), w.ai, w.note || ''); } break;
     case 'ai-copy-files': if (AIWAIT?.folder) { const k = await window.api.aiCopyFiles(AIWAIT.folder); toast(k ? `${plural(k, 'file')} copied: click the chat box and press Ctrl V.` : 'Drag the files from the folder instead.'); if (!k) window.api.aiFolder(AIWAIT.folder); } break;
     case 'ai-via': (S.settings.aiVia ||= {})[d.k] = d.via; save(); render(); break;
     case 'ai-copy': if (AIWAIT) { await window.api.aiCopy(AIWAIT.prompt); toast('Instructions copied: click the chat box and press Ctrl V.'); } break;
     case 'ai-folder': if (AIWAIT?.folder) window.api.aiFolder(AIWAIT.folder); break;
-    case 'ai-stop': closeModal(); if (AIWAIT && AIWAIT.via === 'auto') { if (AIWAIT.step === 'done' || AIWAIT.step === 'closed') { AIWAIT = null; render(); } else toast('Still working in the background: the plan updates by itself.'); } else if (AIWAIT) toast('Still listening: copy the AI’s answer whenever it is ready.'); break;
+    case 'ai-stop': closeModal(); if (AIWAIT && AIWAIT.via === 'auto') { if (AIWAIT.step === 'done' || AIWAIT.step === 'closed' || AIWAIT.step === 'error') { AIWAIT = null; render(); } else toast('Still working in the background: the plan updates by itself.'); } else if (AIWAIT) toast('Still listening: copy the AI’s answer whenever it is ready.'); break;
     case 'reload-plan': {
       await loadSubjects(); const id = sub.ms || CUR, r = generatePlan(id); bindSubject(CUR); render();
       toast(r && r.tasks ? `Plan ready for ${subjDef(id).name}: ${plural(r.tasks, 'task')} over ${plural(r.topics, 'topic')}, ${fmtDay(r.from, { day: 'numeric', month: 'short' })} → ${fmtDay(r.to, { day: 'numeric', month: 'short' })}` : 'No files to plan yet: upload some first.'); break;
@@ -590,7 +619,7 @@ document.addEventListener('submit', async e => {
     const sel = subjDef(sub.ms || CUR), note = fd.note.trim();
     if (!aiNewFiles(sel).length && !note) return toast('No new files: upload something, or write a note for the AI.');
     const ai = sub.ai || (HAS_CLAUDE ? 'claude-code' : 'chatgpt');
-    aiAsk(sel, ai, note); // its own app or the browser, asked the first time
+    aiAsk(sel, ai, note); // the student picks their own app or the browser
   }
   if (kind === 'pl-yt') {
     const id = ytIdOf(fd.u); if (!id) return toast('That is not a YouTube video link');
@@ -644,9 +673,11 @@ document.addEventListener('submit', async e => {
     const q = (fd.q || '').trim(); if (!q) return;
     let res = []; try { res = await window.api.geoSearch(q); } catch { return toast('City search needs an internet connection.'); }
     if (!res.length) return toast('No place found with that name.');
-    if (kind === 'geo') { sub.geoQ = q; sub.geo = res; sub.geoPick = null; render(); } else { ONB.geo = res; onbRender(); }
+    if (kind === 'geo') { sub.geoQ = q; sub.geo = res; sub.geoPick = null; render(); }
+    else { ONB.geo = res; ONB.pick = res[0]; onbRender(); await setLocation(res[0]); onbRender(); } // the first city at once (prayer times ready); another one can be picked
   }
 });
+document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.draft; if (k) DRAFT[k] = e.target.value; });
 document.addEventListener('keydown', e => {
   if (!$('#tour').classList.contains('hidden')) { if (e.key === 'Escape') tourEnd(); if (e.key === 'ArrowRight' || e.key === 'Enter') { TI++; tourShow(); } if (e.key === 'ArrowLeft') { TI = Math.max(0, TI - 1); tourShow(); } return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#q').focus(); return; }
@@ -728,6 +759,7 @@ window.api.on('content:progress', p => { const t = `${p.step}: ${p.i} / ${p.n}`;
   render();
   if (lofiOnline()) setTimeout(() => !RADIO.key && radioEnsure(S.settings.lofi.src, false), 1500); // warm player
   if (!S.onboarded && !window.TL_NO_ONBOARDING) onbOpen(0);
+  else if (islamicOn() && !window.TL_NO_ONBOARDING) setTimeout(() => contentAuto(), 6000); // still missing (e.g. skipped in the wizard)
   // Refresh "today" views when the date changes (app left open overnight).
   let day = today(); setInterval(() => { if (today() !== day) { day = today(); applyHoliday(); render(); } }, 60000);
   setInterval(() => { if ((view === 'today' || view === 'prayers') && !zen && !document.activeElement.matches('input,textarea,select') && $('#modal').classList.contains('hidden') && $('#tour').classList.contains('hidden')) { const y = $('#view').scrollTop; render(); $('#view').scrollTop = y; } }, 60000);

@@ -15,7 +15,7 @@ const { app, BrowserWindow, ipcMain, shell, Notification, session, screen, dialo
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const adhan = require('adhan');
 const ISL = require('./src/islamic.js');
 const PKG = require('./package.json');
@@ -326,6 +326,22 @@ ipcMain.handle('geo:search', async (_e, q) => {
   return (j.results || []).map(r => ({ name: r.name, region: [r.admin1, r.country].filter(Boolean).join(', '), lat: r.latitude, lon: r.longitude, tz: r.timezone, cc: r.country_code,
     method: METHOD_BY_COUNTRY[r.country_code] || 'MuslimWorldLeague', madhab: HANAFI_COUNTRIES.has(r.country_code) ? 'Hanafi' : 'Shafi' }));
 });
+// "Use my current location": the position from Windows location services (no IP lookup), named with OpenStreetMap.
+ipcMain.handle('geo:here', async () => {
+  if (process.platform !== 'win32') return { error: 'unsupported' };
+  const out = (await runOut('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -AssemblyName System.Device; $w = New-Object System.Device.Location.GeoCoordinateWatcher; [void]$w.TryStart($false, [TimeSpan]::FromSeconds(10)); $t = 0; while ($w.Status -ne 'Ready' -and $w.Permission -ne 'Denied' -and $t -lt 120) { Start-Sleep -Milliseconds 100; $t++ }; $c = $w.Position.Location; if ($w.Permission -eq 'Denied') { 'denied' } elseif ($c.IsUnknown) { 'unknown' } else { [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0} {1}', $c.Latitude, $c.Longitude) }"], 30000)).trim();
+  if (/denied/.test(out)) return { error: 'denied' };
+  const m = out.match(/^(-?[\d.]+) (-?[\d.]+)/); if (!m) return { error: 'unknown' };
+  const lat = +m[1], lon = +m[2];
+  let name = '', region = '', cc = '';
+  try {
+    const j = await net.fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, { headers: { 'User-Agent': `FullMark/${PKG.version} (desktop study app)`, 'Accept-Language': 'en' }, signal: AbortSignal.timeout(10000) }).then(r => r.json());
+    const a = j.address || {}; name = a.city || a.town || a.village || a.municipality || a.county || ''; region = [a.state, a.country].filter(Boolean).join(', '); cc = String(a.country_code || '').toUpperCase();
+  } catch { /* offline: the coordinates are enough for the times */ }
+  return { name: name || `${lat.toFixed(3)}, ${lon.toFixed(3)}`, region, lat, lon, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, cc,
+    method: METHOD_BY_COUNTRY[cc] || 'MuslimWorldLeague', madhab: HANAFI_COUNTRIES.has(cc) ? 'Hanafi' : 'Shafi' };
+});
+ipcMain.handle('geo:settings', () => { if (process.platform === 'win32') shell.openExternal('ms-settings:privacy-location'); });
 ipcMain.handle('app:info', () => ({ methods: METHODS, repo: REPO, version: PKG.version, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, canAutostart: CAN_AUTOSTART, store: STORE }));
 function buildPrayerTable(loc) {
   const coords = new adhan.Coordinates(+loc.lat, +loc.lon);
@@ -373,15 +389,22 @@ function loadOffline() {
 ipcMain.handle('offline:load', () => ({ hub, hubUrl: pathToFileURL(hub).href, prayer: OFF.prayer, adhkar: OFF.adhkar, verses: OFF.verses }));
 const stripTags = s => String(s || '').replace(/<sup[^>]*>.*?<\/sup>/gs, '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;|&lsquo;/g, '’').replace(/&quot;|&ldquo;|&rdquo;/g, '"').replace(/\s+/g, ' ').trim();
 let dlBusy = false;
+// Runs fn over the items with a few requests at a time (one page after another was slow: about 200 pages and images).
+async function pool(items, n, fn) {
+  const out = new Array(items.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } }));
+  return out;
+}
 ipcMain.handle('content:download', async (e, what = ['adhkar', 'verses']) => {
   if (dlBusy) return { error: 'A download is already running.' };
   dlBusy = true;
   const send = (step, i, n) => { try { e.sender.send('content:progress', { step, i, n }); } catch { /* window closed */ } };
   const res = {};
   try {
-    if (what.includes('verses')) res.verses = await downloadVerses(send);
+    const v = what.includes('verses') ? downloadVerses(send).catch(err => { res.error = String(err.message || err); return 0; }) : null; // at the same time
     if (what.includes('adhkar')) res.adhkar = await downloadAdhkar(send);
-    if (what.includes('duas')) res.duas = await downloadDuas(send);
+    if (what.includes('duas')) res.duas = await downloadDuas(send); // after the adhkar: it skips the cards they already have
+    if (v) res.verses = await v;
   } catch (err) { res.error = String(err.message || err); }
   dlBusy = false; loadOffline();
   return res;
@@ -389,17 +412,15 @@ ipcMain.handle('content:download', async (e, what = ['adhkar', 'verses']) => {
 async function downloadVerses(send) {
   const refs = readJson(path.join(__dirname, 'src', 'data', 'verse-refs.json')) || [];
   const ch = (await getJson('https://api.quran.com/api/v4/chapters?language=en')).chapters;
-  const out = [];
-  for (let i = 0; i < refs.length; i++) {
-    const r = refs[i]; send('Qur’an passages', i + 1, refs.length);
-    const ar = [], en = [];
-    for (let a = r.a; a <= r.b; a++) {
-      const j = await getJson(`https://api.quran.com/api/v4/verses/by_key/${r.s}:${a}?fields=text_uthmani&translations=20`);
-      ar.push(j.verse.text_uthmani); en.push(stripTags(j.verse.translations?.[0]?.text));
-    }
+  let done = 0;
+  const out = await pool(refs, 6, async r => {
+    const ks = Array.from({ length: r.b - r.a + 1 }, (_, k) => r.a + k);
+    const vs = await Promise.all(ks.map(a => getJson(`https://api.quran.com/api/v4/verses/by_key/${r.s}:${a}?fields=text_uthmani&translations=20`)));
+    const ar = vs.map(j => j.verse.text_uthmani), en = vs.map(j => stripTags(j.verse.translations?.[0]?.text));
+    send('Qur’an passages', ++done, refs.length);
     const c = ch.find(x => x.id === r.s) || {};
-    out.push({ ref: `${r.s}:${r.a}${r.b !== r.a ? '-' + r.b : ''}`, s: r.s, a: r.a, b: r.b, tag: r.tag, surah: { ar: c.name_arabic || '', tr: c.name_simple || '', en: c.translated_name?.name || '' }, ar, en });
-  }
+    return { ref: `${r.s}:${r.a}${r.b !== r.a ? '-' + r.b : ''}`, s: r.s, a: r.a, b: r.b, tag: r.tag, surah: { ar: c.name_arabic || '', tr: c.name_simple || '', en: c.translated_name?.name || '' }, ar, en };
+  });
   writeJson(path.join(hub, 'Offline', 'quran-passages.json'), { meta: { arabic: 'Uthmani script, api.quran.com', translation: 'Saheeh International (api.quran.com, translation 20)', generated: isoDay(new Date()) }, verses: out });
   return out.length;
 }
@@ -429,27 +450,28 @@ async function downloadDuas(send) {
     const list = cat === 'dhikr' ? '/instant-spiritual-millionaire' : '/supplications/' + cat;
     let links = [];
     try { const html = await getText(base + list); links = [...new Set([...html.matchAll(new RegExp(`href="/?(${list.slice(1)}/[a-z0-9-]+)"`, 'g'))].map(m => '/' + m[1]))]; } catch { continue; }
-    for (let i = 0; i < links.length; i++) {
-      send('Duʿāʾ · ' + cat, i + 1, links.length);
+    let done = 0;
+    await pool(links, 6, async (_l, i) => {
+      send('Duʿāʾ · ' + cat, ++done, links.length);
       const id = 'dua_' + links[i].split('/').pop();
-      if (have.has(id)) continue;
+      if (have.has(id)) return;
       try {
         const p = await getText(base + links[i]);
         const title = stripTags((p.match(/<h1>(.*?)<\/h1>/s) || [])[1]);
         const tag = (p.match(/<img[^>]*id="post-img"[^>]*>/) || [])[0] || '', img = (tag.match(/(?:data-)?src="([^"]+)"/) || [])[1];
         const field = k => stripTags((p.match(new RegExp(`<b>\\s*${k}:?\\s*</b>(.*?)</p>`, 's')) || [])[1]);
         const translit = field('Pronunciation');
-        if (!title || !img || !translit || !/\.png$/i.test(img)) continue;
+        if (!title || !img || !translit || !/\.png$/i.test(img)) return;
         const f = 'adhkar/' + path.basename(img).replace(/[^\w.-]/g, '_');
-        if (imgs.has(f)) continue; // already among the morning / evening adhkar
-        const r = await fetch(new URL(img, base)); if (!r.ok) continue;
+        if (imgs.has(f)) return; // already among the morning / evening adhkar
+        const r = await fetch(new URL(img, base)); if (!r.ok) return;
         const buf = Buffer.from(await r.arrayBuffer());
-        if (!whiteCard(buf)) continue;
+        if (!whiteCard(buf) || have.has(id) || imgs.has(f)) return;
         fs.writeFileSync(path.join(hub, 'Offline', f), buf);
         j.adhkar.push({ id, when: 'dua', cat, title, img: f, translit, meaning: field('Meaning'), virtue: field('Virtue'), ref: field('Reference'), url: base + links[i] });
         have.add(id); imgs.add(f); added++;
       } catch { /* skip one page */ }
-    }
+    });
   }
   j.meta = { ...j.meta, source: 'https://www.duasrevival.com (Morning and Evening Azkar, Supplications, Instant Spiritual Millionaire)' };
   writeJson(file, j);
@@ -462,8 +484,8 @@ async function downloadAdhkar(send) {
   for (const [when, list] of [['morning', '/morning-azkar'], ['evening', '/evening-azkar']]) {
     const html = await getText(base + list);
     const links = [...new Set([...html.matchAll(new RegExp(`href="(${list}/[a-z0-9-]+)"`, 'g'))].map(m => m[1]))];
-    for (let i = 0; i < links.length; i++) {
-      send(when === 'morning' ? 'Morning adhkar' : 'Evening adhkar', i + 1, links.length);
+    let done = 0;
+    const got = await pool(links, 6, async (_l, i) => {
       try {
         const p = await getText(base + links[i]);
         const title = stripTags((p.match(/<h1>(.*?)<\/h1>/s) || [])[1]);
@@ -474,9 +496,11 @@ async function downloadAdhkar(send) {
           file = 'adhkar/' + path.basename(img).replace(/[^\w.-]/g, '_');
           const r = await fetch(new URL(img, base)); if (r.ok) fs.writeFileSync(path.join(hub, 'Offline', file), Buffer.from(await r.arrayBuffer())); else file = null;
         }
-        if (title && file) out.push({ id: links[i].replace(/^\//, '').replace('/', '_'), when, title, img: file, translit: field('Pronunciation'), meaning: field('Meaning'), virtue: field('Virtue'), ref: field('Reference'), url: base + links[i] });
-      } catch { /* skip one page */ }
-    }
+        if (title && file) return { id: links[i].replace(/^\//, '').replace('/', '_'), when, title, img: file, translit: field('Pronunciation'), meaning: field('Meaning'), virtue: field('Virtue'), ref: field('Reference'), url: base + links[i] };
+      } catch { /* skip one page */ } finally { send(when === 'morning' ? 'Morning adhkar' : 'Evening adhkar', ++done, links.length); }
+      return null;
+    });
+    out.push(...got.filter(Boolean));
   }
   if (!out.length) throw new Error('Could not read duasrevival.com right now.');
   writeJson(path.join(hub, 'Offline', 'adhkar.json'), { meta: { source: 'https://www.duasrevival.com (Morning and Evening Azkar)', generated: isoDay(new Date()) }, adhkar: out });
@@ -617,11 +641,28 @@ async function rb(q) {
 }
 const slimStation = s => ({ state: s.state || '', id: s.stationuuid, name: String(s.name || '').trim().slice(0, 90), url: s.url_resolved || s.url, home: s.homepage, fav: s.favicon, cc: s.countrycode, country: s.country,
   tags: String(s.tags || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 4), codec: s.codec, br: s.bitrate, lat: s.geo_lat, lon: s.geo_long, votes: s.votes, clicks: s.clickcount });
+// The directory's answers that World radio needs when it opens (station counts, the dots, the most listened) are kept on
+// disk for a day: the page opens at once with them and they are refreshed in the background.
+const RB_CACHE = () => path.join(app.getPath('userData'), 'radio-cache.json');
+let rbDisk = null;
+function rbCached(key, fetcher) {
+  if (!rbDisk) rbDisk = readJson(RB_CACHE()) || {};
+  const hit = rbDisk[key], fresh = hit && Date.now() - hit.at < 864e5;
+  const load = () => { const p = fetcher().then(v => { rbDisk[key] = { at: Date.now(), v }; writeJson(RB_CACHE(), rbDisk); return v; }); rbCached.busy[key] = p.finally(() => delete rbCached.busy[key]); return p; };
+  if (hit) { if (!fresh && !rbCached.busy[key]) load().catch(() => {}); return Promise.resolve(hit.v); }
+  return rbCached.busy[key] || load();
+}
+rbCached.busy = {};
 ipcMain.handle('radio:countries', async () => {
-  if (!rbCountries) { const list = await rb('/json/countries?hidebroken=true'); rbCountries = {}; for (const c of list) if (c.iso_3166_1 && !RADIO_NO.has(c.iso_3166_1.toUpperCase())) rbCountries[c.iso_3166_1.toUpperCase()] = (rbCountries[c.iso_3166_1.toUpperCase()] || 0) + c.stationcount; }
+  if (!rbCountries) rbCountries = await rbCached('countries', async () => { const list = await rb('/json/countries?hidebroken=true'), o = {}; for (const c of list) if (c.iso_3166_1 && !RADIO_NO.has(c.iso_3166_1.toUpperCase())) o[c.iso_3166_1.toUpperCase()] = (o[c.iso_3166_1.toUpperCase()] || 0) + c.stationcount; return o; });
   return rbCountries;
 });
 ipcMain.handle('radio:search', async (_e, q = {}) => {
+  const keys = Object.keys(q).filter(k => q[k] != null && q[k] !== '').sort().join(',');
+  if (keys === 'geo,limit' || keys === 'limit') return rbCached('search:' + JSON.stringify(q), () => radioSearch(q)); // the two lists shown on opening
+  return radioSearch(q);
+});
+async function radioSearch(q) {
   const p = new URLSearchParams({ hidebroken: 'true', order: q.order || 'clickcount', reverse: 'true', limit: String(Math.max(1, Math.min(+q.limit || 60, 600))) });
   if (q.cc) p.set('countrycode', String(q.cc).slice(0, 2));
   if (q.name) p.set('name', String(q.name).slice(0, 80));
@@ -630,7 +671,7 @@ ipcMain.handle('radio:search', async (_e, q = {}) => {
   if (q.lat != null && q.lon != null) { p.set('geo_lat', (+q.lat).toFixed(4)); p.set('geo_long', (+q.lon).toFixed(4)); p.set('geo_distance', String(Math.round(Math.max(2, Math.min(+q.km || 30, 200)) * 1000))); }
   const list = await rb('/json/stations/search?' + p);
   return list.filter(s => (s.url_resolved || s.url) && !RADIO_NO.has(String(s.countrycode || '').toUpperCase())).map(slimStation);
-});
+}
 // City search while typing (Open-Meteo Geocoding, GeoNames data, free and keyless): the biggest cities first.
 const cityCache = new Map();
 ipcMain.handle('geo:city', async (_e, name) => {
@@ -660,9 +701,9 @@ let wxCache = { at: 0, key: '', list: null };
 ipcMain.handle('weather:capitals', async (_e, pts) => {
   const key = JSON.stringify(pts).length + ':' + (pts || []).length;
   if (wxCache.list && wxCache.key === key && Date.now() - wxCache.at < 30 * 60e3) return wxCache.list;
-  const out = [];
-  for (let i = 0; i < pts.length; i += 80) {
-    const part = pts.slice(i, i + 80);
+  const parts = []; for (let i = 0; i < pts.length; i += 80) parts.push(pts.slice(i, i + 80));
+  const outs = await Promise.all(parts.map(async part => { // all the requests at the same time
+    const out = [];
     const q = new URLSearchParams({ latitude: part.map(p => (+p[0]).toFixed(2)).join(','), longitude: part.map(p => (+p[1]).toFixed(2)).join(','),
       current: 'temperature_2m,weather_code,wind_speed_10m,is_day,relative_humidity_2m', daily: 'temperature_2m_max,temperature_2m_min', forecast_days: '1', timezone: 'auto' });
     try {
@@ -670,7 +711,9 @@ ipcMain.handle('weather:capitals', async (_e, pts) => {
       let j = await r.json(); if (!Array.isArray(j)) j = [j];
       for (const x of j) { const c = x.current || {}, d = x.daily || {}; out.push(c.weather_code == null ? null : { t: c.temperature_2m, code: c.weather_code, wind: c.wind_speed_10m, day: !!c.is_day, hum: c.relative_humidity_2m, max: (d.temperature_2m_max || [])[0], min: (d.temperature_2m_min || [])[0], time: c.time, tz: x.timezone }); }
     } catch (e) { logLine('weather', String(e)); for (let k = 0; k < part.length; k++) out.push(null); }
-  }
+    return out;
+  }));
+  const out = outs.flat();
   if (out.some(Boolean)) wxCache = { at: Date.now(), key, list: out };
   return out;
 });
@@ -835,6 +878,20 @@ async function openAiApp(k) {
     await shell.openExternal(a.target); return true;
   } catch (err) { logLine('ai app', k, String(err)); return false; }
 }
+// The website in a window of its own of the student's default browser (not a tab among theirs, which they may switch
+// away from while Full Mark works in it). Chromium browsers and Firefox know --new-window / -new-window.
+async function openBrowserWindow(url) {
+  if (process.platform !== 'win32') return false;
+  try {
+    const prog = ((await runOut('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice', '/v', 'ProgId'], 4000)).match(/ProgId\s+REG_SZ\s+(\S+)/) || [])[1];
+    if (!prog) return false;
+    const cmd = ((await runOut('reg', ['query', `HKCR\\${prog}\\shell\\open\\command`, '/ve'], 4000)).match(/REG_SZ\s+(.+)/) || [])[1] || '';
+    const exe = (cmd.match(/^\s*"([^"]+)"/) || cmd.match(/^\s*(\S+\.exe)/i) || [])[1];
+    if (!exe || !fs.existsSync(exe) || /launchwinapp|openwith|rundll/i.test(exe)) return false;
+    const p = spawn(exe, [/firefox/i.test(exe) ? '-new-window' : '--new-window', url], { detached: true, stdio: 'ignore' }); p.unref();
+    return true;
+  } catch (err) { logLine('browser window', String(err)); return false; }
+}
 const INSTR = '00 - Instructions for the AI.md';
 const PILOT = require('./aipilot.js');
 const pilots = {}, answerWaits = {};
@@ -856,8 +913,19 @@ function startPilot(name, ai, prompt, files) {
   });
 }
 ipcMain.on('ai:answer-ok', (_e, r) => { const f = r && answerWaits[r.name]; if (f) { delete answerWaits[r.name]; f(!!r.ok); } });
-ipcMain.handle('ai:pilot-show', (_e, name) => { const p = pilots[name]; if (p && !p.win.isDestroyed()) { p.win.show(); p.win.focus(); return true; } return false; });
-ipcMain.handle('ai:pilot-stop', (_e, name) => { const p = pilots[name]; if (p) p.stop(); delete pilots[name]; });
+// The student's own app or browser, driven by aidrive.js: the steps go to the page; the answer arrives through the
+// clipboard (the helper presses the answer's Copy button) and the page's clipboard watcher imports it.
+const DRIVE = require('./aidrive.js'), drives = {};
+function startDrive(name, ai, prompt, files) {
+  for (const k of Object.keys(drives)) { drives[k].stop(); delete drives[k]; } // one at a time: it uses the keyboard
+  drives[name] = DRIVE.run({ ai, prompt, files, onStep: (step, detail) => {
+    if (win && !win.isDestroyed()) win.webContents.send('ai:progress', { name, step, detail });
+    if (['error', 'nocopy', 'closed'].includes(step)) logLine('ai drive', name, step, detail);
+  } });
+  return true;
+}
+ipcMain.handle('ai:pilot-show', async (_e, name) => { const d = drives[name]; if (d) return d.show(); const p = pilots[name]; if (p && !p.win.isDestroyed()) { p.win.show(); p.win.focus(); return true; } return false; });
+ipcMain.handle('ai:pilot-stop', (_e, name) => { const d = drives[name]; if (d) { d.stop(); delete drives[name]; } const p = pilots[name]; if (p) p.stop(); delete pilots[name]; });
 ipcMain.handle('ai:request', async (_e, r) => {
   const dir = path.join(hub, 'Requests'); fs.mkdirSync(dir, { recursive: true });
   const n = new Date(), stamp = `${n.getFullYear()}${pad(n.getMonth() + 1)}${pad(n.getDate())}-${pad(n.getHours())}${pad(n.getMinutes())}`;
@@ -875,7 +943,7 @@ ipcMain.handle('ai:request', async (_e, r) => {
   ].join('\n');
   const mdFile = path.join(dir, name + '.md');
   fs.writeFileSync(mdFile, md, 'utf8');
-  let prompt, launcher = null, url = null, via = ['app', 'auto'].includes(r.via) ? r.via : 'web', folder = null, upload = [];
+  let prompt, launcher = null, url = null, via = ['app', 'auto'].includes(r.via) ? r.via : 'web', folder = null, upload = [], drive = false;
   const attached = [];
   if (r.ai === 'claude-code') {
     prompt = `Process the request Requests/${name}.md following CLAUDE.md: topics, verified YouTube videos, flashcards, study plan and calendar for the new files`;
@@ -900,7 +968,7 @@ ipcMain.handle('ai:request', async (_e, r) => {
       !lines.length ? 'I have no files for this request: work from my notes below.'
         : 'My course files are attached to this message, combined by type. This is what each attachment contains. In "processed" and in the "f" fields of "resources" use the original paths written here, and give page numbers of the original file (not of the combined one):',
       ...lines.map(l => '- ' + l), '',
-      `If you cannot see the attached files, tell me so in one sentence and wait: do not invent their content.${via === 'auto' ? '' : ` (These instructions are also attached as "${INSTR}".)`}`, '',
+      `If you cannot see the attached files, tell me so in one sentence and wait: do not invent their content.${via === 'auto' || r.drive ? '' : ` (These instructions are also attached as "${INSTR}".)`}`, '',
       md.split('\n').slice(6).join('\n'),
       'What to do:',
       '1. Read the attached files and derive the topics, what I must know for each one ("know"), and the kind of exam question to expect ("exam").',
@@ -916,14 +984,15 @@ ipcMain.handle('ai:request', async (_e, r) => {
     fs.writeFileSync(path.join(folder, INSTR), prompt, 'utf8');
     url = (AI_APPS[r.ai] || AI_APPS.claude).web;
     if (via === 'auto') { if (!process.env.TL_SHOT || process.env.TL_PILOT) startPilot(name, r.ai, prompt, upload); }
-    else if (!process.env.TL_SHOT) { // self-tests do not open apps, websites or folders
+    else if (!process.env.TL_SHOT || process.env.TL_DRIVE) { // self-tests do not open apps, websites or folders
       if (via === 'app' && !(await openAiApp(r.ai))) via = 'web';
-      if (via === 'web') shell.openExternal(url);
-      shell.openPath(folder); // so the files and the instructions can be dragged into the chat
+      if (via === 'web') { const u = process.env.TL_DRIVE_URL || url; if (!(r.drive && DRIVE.supported && await openBrowserWindow(u))) shell.openExternal(u); }
+      if (r.drive && DRIVE.supported) drive = startDrive(name, r.ai, prompt, upload);
+      else shell.openPath(folder); // so the files and the instructions can be dragged into the chat
     }
   }
   if (via !== 'auto') clipboard.writeText(prompt);
-  return { file: mdFile, name, prompt, launcher, url, via, folder, attached: folder ? [INSTR, ...attached] : [] };
+  return { file: mdFile, name, prompt, launcher, url, via, folder, drive, attached: folder ? [INSTR, ...attached] : [] };
 });
 ipcMain.handle('ai:copy', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
 ipcMain.handle('ai:clip', () => clipboard.readText());

@@ -23,6 +23,17 @@ V.radio = () => `<div class="card wr-one">
     <div class="wr-zoom"><button data-a="wr-zoom" data-z="1.4" title="Zoom in">+</button><button data-a="wr-zoom" data-z="0.71" title="Zoom out">−</button><button data-a="wr-zoom" data-z="0" title="Initial distance">⟲</button></div>
     <div class="wr-legend"><span>☀️ clear</span><span>☁️ clouds</span><span>🌧️ rain</span><span>❄️ snow</span><span>⛈️ storm</span><span class="wr-dotk"><i></i> station</span></div>
   </div></div>`;
+// A few seconds after start-up, while nothing else is happening: the directory, the weather, the globe's pictures and
+// its shaders are prepared, so the first visit to World radio opens at once.
+function wrPrewarm() {
+  if (wrPrewarm.done || document.hidden) return; wrPrewarm.done = true;
+  window.api.radioCountries().then(c => { WR.counts ||= c; }).catch(() => {});
+  window.api.radioSearch({ geo: true, limit: 500 }).then(d => { WR.dots ||= d; }).catch(() => {});
+  window.api.radioSearch({ limit: 60 }).catch(() => {});
+  const gl = () => { const R = globeInit(); if (!R) return; globeWeather(); try { R.renderer.compile(R.scene, R.camera); } catch { /* compiled on first draw */ } };
+  window.THREE ? gl() : window.addEventListener('three-ready', gl, { once: true });
+}
+setTimeout(() => (window.requestIdleCallback || setTimeout)(wrPrewarm, { timeout: 5000 }), 7000);
 AFTER.radio = () => { wrMount(); wrBindQ(); wrSide(); wrOnAir(); wrLoad(); };
 function wrMount() {
   const host = $('#globe-host'); if (!host) return;
@@ -35,10 +46,12 @@ function wrMount() {
   if (!WR.cc) { const g = WR.city || (GLB.cur && GLB.cur.lat != null ? GLB.cur : { lat: 42, lon: 12 }); globeFocus(g.lat, g.lon); }
 }
 async function wrLoad() {
-  try {
-    if (!WR.counts) WR.counts = await window.api.radioCountries();
-    if (!WR.dots) { WR.dots = await window.api.radioSearch({ geo: true, limit: 500 }); if (window.THREE && GLB.r) globeStations(WR.dots, stationGeo()); }
-    if (!WR.list && !WR.cc && !WR.q && !WR.tag && !WR.city && !WR.favs) await wrTop();
+  try { // the three lists at the same time (they come from the disk cache after the first time)
+    await Promise.all([
+      WR.counts ? null : window.api.radioCountries().then(c => { WR.counts = c; }),
+      WR.dots ? null : window.api.radioSearch({ geo: true, limit: 500 }).then(d => { WR.dots = d; if (window.THREE && GLB.r) globeStations(WR.dots, stationGeo()); }),
+      !WR.list && !WR.cc && !WR.q && !WR.tag && !WR.city && !WR.favs ? wrTop() : null,
+    ]);
   } catch (e) { WR.err = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); wrSide(); }
 }
 // Favourite stations (⭐): saved in the settings, shown as a list in the panel.
